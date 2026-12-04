@@ -42,7 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --generate-notes ./config/crd/crd-docs.md
+        # Rerun-safe: skip creation if a release for the tag already exists.
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --generate-notes ./config/crd/crd-docs.md
 
   upload-release-report:
     needs: generate-release
