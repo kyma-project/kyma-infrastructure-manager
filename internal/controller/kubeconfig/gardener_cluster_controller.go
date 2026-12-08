@@ -264,16 +264,11 @@ func (controller *GardenerClusterController) handleKubeconfig(ctx context.Contex
 	if secretRotationForced(cluster) {
 		message := fmt.Sprintf("Rotation of secret %s in namespace %s forced.", cluster.Spec.Kubeconfig.Secret.Name, cluster.Spec.Kubeconfig.Secret.Namespace)
 		controller.log.V(log_level.DEBUG).Info(message, loggingContextFromCluster(cluster)...)
-
-		// delete secret containing kubeconfig to be rotated
-		if err := controller.removeKubeconfig(ctx, cluster, secret); err != nil {
-			cluster.UpdateConditionForErrorState(imv1.ConditionTypeKubeconfigManagement, imv1.ConditionReasonFailedToDeleteSecret, err)
-			return ksZero, err
+		if secret != nil {
+			return ksRotated, controller.updateExistingSecret(ctx, kubeconfig, cluster, secret, now)
 		}
 
-		controller.metrics.CleanUpKubeconfigExpiration(cluster.Name)
-
-		return ksRotated, nil
+		return ksRotated, controller.createNewSecret(ctx, kubeconfig, cluster, now)
 	}
 
 	if !secretNeedsToBeRotated(cluster, secret, controller.rotationPeriod, now) {
@@ -336,20 +331,6 @@ func (controller *GardenerClusterController) createNewSecret(ctx context.Context
 	controller.log.V(log_level.DEBUG).Info(message, loggingContextFromCluster(cluster)...)
 
 	return nil
-}
-
-func (controller *GardenerClusterController) removeKubeconfig(ctx context.Context, cluster *imv1.GardenerCluster, existingSecret *corev1.Secret) error {
-	if existingSecret == nil {
-		return nil
-	}
-
-	delete(existingSecret.Data, cluster.Spec.Kubeconfig.Secret.Key)
-
-	if annotations := existingSecret.GetAnnotations(); annotations != nil {
-		delete(annotations, lastKubeconfigSyncAnnotation)
-	}
-
-	return controller.Update(ctx, existingSecret)
 }
 
 func (controller *GardenerClusterController) updateExistingSecret(ctx context.Context, kubeconfig string, cluster *imv1.GardenerCluster, existingSecret *corev1.Secret, lastSyncTime time.Time) error {
