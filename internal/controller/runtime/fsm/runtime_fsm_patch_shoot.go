@@ -5,9 +5,7 @@ import (
 	"fmt"
 	registrycacheapi "github.com/kyma-project/registry-cache/api/v1beta1"
 	"reflect"
-	"slices"
 
-	"github.com/kyma-project/infrastructure-manager/pkg/auditlog"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	gardener "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -17,11 +15,9 @@ import (
 	gardener_shoot "github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/auditlogs"
-	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/extensions"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/token"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/structuredauth"
 	"github.com/kyma-project/infrastructure-manager/pkg/reconciler"
-	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -315,99 +311,6 @@ func getPatchOptions(ctx context.Context, m *fsm, s *systemState, auditLogConfig
 	return patchOptions, nil
 }
 
-// resolveAuditLogData determines which audit log configuration to use based on:
-// - Global feature flag (DedicatedAuditLoggingEnabled)
-// - Runtime flag (spec.auditLogAccessEnabled)
-// - Existing AuditLog assignment
-// Returns the audit log data in extender format and optional state transition in case of error
-func resolveAuditLogData(ctx context.Context, m *fsm, s *systemState) (auditlogs.AuditLogData, stateFn, *ctrl.Result, error) {
-	// Global feature disabled → use shared config
-	if !m.DedicatedAuditLoggingEnabled {
-		return getSharedAuditLogDataWithErrorHandling(ctx, m, s)
-	}
-
-	runtimeID := s.instance.Labels[imv1.LabelKymaRuntimeID]
-
-	// Check if AuditLog is already assigned (irreversibility check)
-	existingData, existingErr := m.AuditLogDataProvider.GetDedicatedAuditLogData(ctx, runtimeID, false)
-	if existingErr == nil {
-		if !s.instance.IsDedicatedAuditLogEnabled() {
-			m.log.Info("Dedicated audit logging is irreversible - ignoring attempt to disable",
-				"runtimeID", runtimeID)
-		}
-		return toExtenderAuditLogData(existingData, true), nil, nil, nil
-	}
-
-	if !s.instance.IsDedicatedAuditLogEnabled() {
-		return getSharedAuditLogDataWithErrorHandling(ctx, m, s)
-	}
-
-	return claimDedicatedAuditLog(ctx, m, s, runtimeID)
-}
-
-// getSharedAuditLogDataWithErrorHandling retrieves shared config and handles errors
-func getSharedAuditLogDataWithErrorHandling(ctx context.Context, m *fsm, s *systemState) (auditlogs.AuditLogData, stateFn, *ctrl.Result, error) {
-	data, err := m.AuditLogDataProvider.GetSharedAuditLogData(
-		ctx,
-		s.instance.Spec.Shoot.Provider.Type,
-		s.instance.Spec.Shoot.Region,
-	)
-
-	if err != nil {
-		m.log.Error(err, msgFailedToConfigureAuditlogs)
-
-		if m.AuditLogMandatory {
-			m.Metrics.IncRuntimeFSMStopCounter()
-			nextState, res, stateErr := updateStateFailedWithErrorAndStop(
-				&s.instance,
-				imv1.ConditionTypeRuntimeProvisioned,
-				imv1.ConditionReasonAuditLogError,
-				msgFailedToConfigureAuditlogs)
-			return auditlogs.AuditLogData{}, nextState, res, stateErr
-		}
-	}
-
-	return toExtenderAuditLogData(data, false), nil, nil, err
-}
-
-// claimDedicatedAuditLog claims an AuditLogCR for upgrade scenario
-func claimDedicatedAuditLog(ctx context.Context, m *fsm, s *systemState, runtimeID string) (auditlogs.AuditLogData, stateFn, *ctrl.Result, error) {
-	m.log.Info("Upgrading shared to dedicated audit logging",
-		"runtimeID", runtimeID,
-		"region", s.instance.Spec.Shoot.Region)
-
-	data, err := m.AuditLogDataProvider.ClaimAuditLog(
-		ctx,
-		s.instance.Spec.Shoot.Region,
-		runtimeID,
-	)
-
-	if err != nil {
-		msg := fmt.Sprintf("Dedicated audit logging requested but no available configuration found: %v", err)
-		m.log.Error(err, "Cannot upgrade runtime to dedicated audit logging")
-		m.Metrics.IncRuntimeFSMStopCounter()
-		nextState, res, stateErr := updateStateFailedWithErrorAndStop(
-			&s.instance,
-			imv1.ConditionTypeRuntimeProvisioned,
-			imv1.ConditionReasonCustomAuditLogError,
-			msg)
-		return auditlogs.AuditLogData{}, nextState, res, stateErr
-	}
-
-	m.log.Info("Successfully claimed dedicated audit log for runtime upgrade",
-		"runtimeID", runtimeID,
-		"tenantID", data.TenantID)
-
-	s.instance.UpdateStatePending(
-		imv1.ConditionTypeCustomAuditLogConfigured,
-		imv1.ConditionReasonCustomAuditLogConfigured,
-		metav1.ConditionUnknown,
-		"Dedicated audit logging claimed, configuring shoot",
-	)
-
-	return toExtenderAuditLogData(data, true), nil, nil, nil
-}
-
 func setRegistryCacheStatusFailed(ctx context.Context, m *fsm, s *systemState) {
 	runtimeClient, err := m.RuntimeClientGetter.Get(ctx, s.instance)
 	if err != nil {
@@ -418,49 +321,4 @@ func setRegistryCacheStatusFailed(ctx context.Context, m *fsm, s *systemState) {
 	if err = registrycache.NewStatusManager(runtimeClient).SetStatusFailed(ctx, s.instance, registrycacheapi.ConditionReasonRegistryCacheExtensionConfigurationFailed, "failed to apply registry cache configuration"); err != nil {
 		m.log.Error(err, "Failed to set Registry Cache status to failed")
 	}
-}
-
-// toExtenderAuditLogData converts auditlog.AuditLogData to extender auditlogs.AuditLogData
-func toExtenderAuditLogData(data auditlog.AuditLogData, dedicated bool) auditlogs.AuditLogData {
-	return auditlogs.AuditLogData{
-		TenantID:   data.TenantID,
-		ServiceURL: data.ServiceURL,
-		SecretName: data.SecretName,
-		Dedicated:  dedicated,
-	}
-}
-
-// falcoManagedByGardener returns true when the shoot already has the shoot-falco-service
-// extension, meaning Gardener (not the customer) manages the Falco installation.
-func falcoManagedByGardener(shoot *gardener.Shoot) bool {
-	if shoot == nil {
-		return false
-	}
-	return slices.ContainsFunc(shoot.Spec.Extensions, func(e gardener.Extension) bool {
-		return e.Type == extensions.FalcoExtensionType
-	})
-}
-
-// isFalcoInstalledByCustomer checks the SKR for a customer-managed Falco DaemonSet
-// (identified by the standard Helm label app.kubernetes.io/name=falco).
-// Returns false and logs on any error so the caller can fail-open.
-func isFalcoInstalledByCustomer(ctx context.Context, m *fsm, s *systemState) bool {
-	runtimeClient, err := m.RuntimeClientGetter.Get(ctx, s.instance)
-	if err != nil {
-		m.log.Error(err, "Failed to get runtime client for Falco check")
-		return false
-	}
-
-	var dsList appsv1.DaemonSetList
-	if err := runtimeClient.List(ctx, &dsList, client.MatchingLabels{"app.kubernetes.io/name": "falco"}); err != nil {
-		m.log.Error(err, "Failed to list DaemonSets for Falco check")
-		return false
-	}
-
-	if len(dsList.Items) > 0 {
-		m.log.V(log_level.DEBUG).Info("Customer-managed Falco installation detected, skipping Gardener extension", "instance", s.instance.Name)
-		return true
-	}
-
-	return false
 }
