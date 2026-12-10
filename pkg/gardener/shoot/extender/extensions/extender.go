@@ -141,6 +141,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return nil, nil
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: NetworkFilterType,
@@ -150,12 +151,14 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 				}
 				return NewNetworkFilterExtension(runtime.Spec.Security.Networking.Filter)
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: DNSExtensionType,
 			Create: func(_ imv1.Runtime, shoot gardener.Shoot) (*gardener.Extension, error) {
 				return dnsExtensionForPatch(config.DNS, shoot)
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: RegistryCacheExtensionType,
@@ -182,6 +185,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return NewApiServerACLExtension(runtime.Spec.Shoot.Kubernetes.KubeAPIServer.ACL.AllowedCIDRs, operatorIPs, kcpIPs)
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: NvidiaOpenshellExtensionType,
@@ -196,6 +200,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return DisableNvidiaOpenshellExtension()
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: FalcoExtensionType,
@@ -210,6 +215,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return DisableFalcoExtension()
 			},
+			Strategy: StrategyKeep,
 		},
 	}, extensionsOnTheShoot)
 }
