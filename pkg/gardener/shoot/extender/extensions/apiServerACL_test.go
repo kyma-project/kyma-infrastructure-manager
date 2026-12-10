@@ -17,7 +17,7 @@ func TestNewApiServerACLExtension(t *testing.T) {
 		name            string
 		userIPs         []string
 		operatorIPs     []string
-		kcpIP           string
+		kcpIP           []string
 		expectDisabled  bool
 		expectedCIDRs   []string
 		expectNilConfig bool
@@ -26,16 +26,16 @@ func TestNewApiServerACLExtension(t *testing.T) {
 			name:            "Should create enabled ACL extension with user, operator and KCP IPs",
 			userIPs:         []string{"10.0.0.1/32", "10.0.0.2/32"},
 			operatorIPs:     []string{"192.168.1.0/24"},
-			kcpIP:           "172.16.0.1/32",
+			kcpIP:           []string{"172.16.0.1/32", "192.168.2.0/24"},
 			expectDisabled:  false,
-			expectedCIDRs:   []string{"10.0.0.1/32", "10.0.0.2/32", "192.168.1.0/24", "172.16.0.1/32"},
+			expectedCIDRs:   []string{"10.0.0.1/32", "10.0.0.2/32", "192.168.1.0/24", "172.16.0.1/32", "192.168.2.0/24"},
 			expectNilConfig: false,
 		},
 		{
 			name:            "Should create disabled ACL extension when user IPs are empty",
 			userIPs:         []string{},
 			operatorIPs:     []string{"192.168.1.0/24"},
-			kcpIP:           "172.16.0.1/32",
+			kcpIP:           []string{"172.16.0.1/32", "192.168.1.0/24"},
 			expectDisabled:  true,
 			expectNilConfig: true,
 		},
@@ -43,7 +43,7 @@ func TestNewApiServerACLExtension(t *testing.T) {
 			name:            "Should create disabled ACL extension when user IPs are nil",
 			userIPs:         nil,
 			operatorIPs:     []string{"192.168.1.0/24"},
-			kcpIP:           "172.16.0.1/32",
+			kcpIP:           []string{"172.16.0.1/32", "192.168.1.0/24"},
 			expectDisabled:  true,
 			expectNilConfig: true,
 		},
@@ -168,6 +168,31 @@ func TestAclNeedsToBeEnabled(t *testing.T) {
 
 			result := AclNeedsToBeEnabled(testCase.flagEnabled, runtime)
 			assert.Equal(t, testCase.expected, result)
+		})
+	}
+}
+
+func TestUnmarshalStringOrSlice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		input    string
+		expected []string
+		wantErr  bool
+	}{
+		"array":        {input: `["1.1.1.1/32","2.2.2.2/32"]`, expected: []string{"1.1.1.1/32", "2.2.2.2/32"}},
+		"single array": {input: `["1.1.1.1/32"]`, expected: []string{"1.1.1.1/32"}},
+		"single":       {input: `"1.1.1.1/32"`, expected: []string{"1.1.1.1/32"}},
+		"empty array":  {input: `[]`, expected: []string{}},
+		"invalid":      {input: `{"a":1}`, wantErr: true},
+		"empty input":  {input: ``, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := unmarshalStringOrSlice([]byte(tc.input))
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, got)
 		})
 	}
 }

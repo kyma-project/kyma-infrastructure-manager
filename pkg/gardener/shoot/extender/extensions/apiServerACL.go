@@ -29,9 +29,9 @@ type aclRule struct {
 	Type   string   `json:"type"`
 }
 
-func NewApiServerACLExtension(userIPs, operatorIPs []string, kcpIP string) (*gardener.Extension, error) {
+func NewApiServerACLExtension(userIPs, operatorIPs []string, kcpIPs []string) (*gardener.Extension, error) {
 	if len(userIPs) != 0 {
-		return applyAccessControlList(slices.Concat(userIPs, operatorIPs, []string{kcpIP}))
+		return applyAccessControlList(slices.Concat(userIPs, operatorIPs, kcpIPs))
 	}
 
 	return &gardener.Extension{
@@ -54,7 +54,7 @@ func applyAccessControlList(aclList []string) (*gardener.Extension, error) {
 	}, nil
 }
 
-func loadIPsFromConfigMap(ctx context.Context, kcpClient client.Client, aclMapName string) (operatorIPs []string, kcpIp string, err error) {
+func loadIPsFromConfigMap(ctx context.Context, kcpClient client.Client, aclMapName string) (operatorIPs []string, kcpIPs []string, err error) {
 	var aclConfigMap corev1.ConfigMap
 	err = kcpClient.Get(ctx, client.ObjectKey{
 		Namespace: "kcp-system",
@@ -62,17 +62,32 @@ func loadIPsFromConfigMap(ctx context.Context, kcpClient client.Client, aclMapNa
 	}, &aclConfigMap)
 
 	if err != nil {
-		return operatorIPs, kcpIp, err
+		return operatorIPs, kcpIPs, err
 	}
 
 	err = json.Unmarshal([]byte(aclConfigMap.Data[OperatorIpsKey]), &operatorIPs)
 	if err != nil {
-		return operatorIPs, kcpIp, err
+		return operatorIPs, kcpIPs, err
 	}
 
-	err = json.Unmarshal([]byte(aclConfigMap.Data[KcpExternalNatIpKey]), &kcpIp)
+	kcpIPs, err = unmarshalStringOrSlice([]byte(aclConfigMap.Data[KcpExternalNatIpKey]))
 
-	return operatorIPs, kcpIp, err
+	return operatorIPs, kcpIPs, err
+}
+
+func unmarshalStringOrSlice(data []byte) ([]string, error) {
+	var manyIPs []string
+	manyErr := json.Unmarshal(data, &manyIPs)
+	if manyErr == nil {
+		return manyIPs, nil
+	}
+
+	var singleIP string
+	if err := json.Unmarshal(data, &singleIP); err != nil {
+		return nil, manyErr
+	}
+
+	return []string{singleIP}, nil
 }
 
 func AclNeedsToBeEnabled(apiServerAclEnabled bool, runtime imv1.Runtime) bool {
