@@ -28,7 +28,7 @@ type Extension struct {
 	Strategy Strategy
 }
 
-func NewExtensionsExtenderForCreate(ctx context.Context, kcpClient client.Client, config config.ConverterConfig, auditLogData auditlogs.AuditLogData, apiServerAclEnabled, networkingRestrictionsGlobalEnabled bool) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
+func NewExtensionsExtenderForCreate(ctx context.Context, kcpClient client.Client, config config.ConverterConfig, auditLogData auditlogs.AuditLogData, apiServerAclEnabled, networkingRestrictionsGlobalEnabled bool, falcoEnabled bool) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
 	return newExtensionsExtender([]Extension{
 		{
 			Type: NetworkFilterType,
@@ -91,10 +91,19 @@ func NewExtensionsExtenderForCreate(ctx context.Context, kcpClient client.Client
 				return EnableNvidiaOpenshellExtension()
 			},
 		},
+		{
+			Type: FalcoExtensionType,
+			Create: func(_ imv1.Runtime, _ gardener.Shoot) (*gardener.Extension, error) {
+				if !falcoEnabled {
+					return nil, nil
+				}
+				return NewFalcoExtension()
+			},
+		},
 	}, nil)
 }
 
-func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client, config config.ConverterConfig, auditLogData auditlogs.AuditLogData, extensionsOnTheShoot []gardener.Extension, apiServerAclEnabled, networkingRestrictionsGlobalEnabled bool, registryCacheGardenSecretNames map[string]string) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
+func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client, config config.ConverterConfig, auditLogData auditlogs.AuditLogData, extensionsOnTheShoot []gardener.Extension, apiServerAclEnabled, networkingRestrictionsGlobalEnabled bool, registryCacheGardenSecretNames map[string]string, falcoEnabled bool) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
 	return newExtensionsExtender([]Extension{
 		{
 			Type: AuditlogExtensionType,
@@ -186,6 +195,20 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 				}
 
 				return DisableNvidiaOpenshellExtension()
+			},
+		},
+		{
+			Type: FalcoExtensionType,
+			Create: func(_ imv1.Runtime, shoot gardener.Shoot) (*gardener.Extension, error) {
+				if falcoEnabled {
+					return NewFalcoExtension()
+				}
+
+				if existingExtension(FalcoExtensionType, shoot) == nil {
+					return nil, nil
+				}
+
+				return DisableFalcoExtension()
 			},
 		},
 	}, extensionsOnTheShoot)
