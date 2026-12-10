@@ -5,6 +5,7 @@ import (
 	"fmt"
 	registrycacheapi "github.com/kyma-project/registry-cache/api/v1beta1"
 	"reflect"
+	"slices"
 
 	"github.com/kyma-project/infrastructure-manager/pkg/auditlog"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -16,9 +17,11 @@ import (
 	gardener_shoot "github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/auditlogs"
+	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/extensions"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/token"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/structuredauth"
 	"github.com/kyma-project/infrastructure-manager/pkg/reconciler"
+	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -305,6 +308,10 @@ func getPatchOptions(ctx context.Context, m *fsm, s *systemState, auditLogConfig
 		patchOptions.RegistryCacheGardenSecretNames = registryCacheGardenSecretNames
 	}
 
+	if m.FalcoEnabled && !falcoManagedByGardener(s.shoot) {
+		patchOptions.FalcoEnabled = !isFalcoInstalledByCustomer(ctx, m, s)
+	}
+
 	return patchOptions, nil
 }
 
@@ -421,4 +428,39 @@ func toExtenderAuditLogData(data auditlog.AuditLogData, dedicated bool) auditlog
 		SecretName: data.SecretName,
 		Dedicated:  dedicated,
 	}
+}
+
+// falcoManagedByGardener returns true when the shoot already has the shoot-falco-service
+// extension, meaning Gardener (not the customer) manages the Falco installation.
+func falcoManagedByGardener(shoot *gardener.Shoot) bool {
+	if shoot == nil {
+		return false
+	}
+	return slices.ContainsFunc(shoot.Spec.Extensions, func(e gardener.Extension) bool {
+		return e.Type == extensions.FalcoExtensionType
+	})
+}
+
+// isFalcoInstalledByCustomer checks the SKR for a customer-managed Falco DaemonSet
+// (identified by the standard Helm label app.kubernetes.io/name=falco).
+// Returns false and logs on any error so the caller can fail-open.
+func isFalcoInstalledByCustomer(ctx context.Context, m *fsm, s *systemState) bool {
+	runtimeClient, err := m.RuntimeClientGetter.Get(ctx, s.instance)
+	if err != nil {
+		m.log.Error(err, "Failed to get runtime client for Falco check")
+		return false
+	}
+
+	var dsList appsv1.DaemonSetList
+	if err := runtimeClient.List(ctx, &dsList, client.MatchingLabels{"app.kubernetes.io/name": "falco"}); err != nil {
+		m.log.Error(err, "Failed to list DaemonSets for Falco check")
+		return false
+	}
+
+	if len(dsList.Items) > 0 {
+		m.log.V(log_level.DEBUG).Info("Customer-managed Falco installation detected, skipping Gardener extension", "instance", s.instance.Name)
+		return true
+	}
+
+	return false
 }
