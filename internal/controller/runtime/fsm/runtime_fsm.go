@@ -42,6 +42,7 @@ type RCCfg struct {
 	RegistryCacheConfigControllerEnabled bool
 	RuntimeBootstrapperEnabled           bool
 	RuntimeBootstrapperInstaller         RuntimeBootstrapperInstaller
+	FalcoEnabled                         bool
 	config.Config
 }
 
