@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -8,7 +9,11 @@ import (
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/hyperscaler"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestNewApiServerACLExtension(t *testing.T) {
@@ -193,6 +198,47 @@ func TestUnmarshalStringOrSlice(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestLoadIPsFromConfigMap(t *testing.T) {
+	const cmName = "acl-ip-list"
+
+	for name, tc := range map[string]struct {
+		kcpNatIP       string
+		expectedKcpIPs []string
+		wantErr        bool
+	}{
+		"single string (legacy format)":    {kcpNatIP: `"1.1.1.1/32"`, expectedKcpIPs: []string{"1.1.1.1/32"}},
+		"array with multiple IPs":          {kcpNatIP: `["1.1.1.1/32","5.5.5.5/32"]`, expectedKcpIPs: []string{"1.1.1.1/32", "5.5.5.5/32"}},
+		"empty array must fail":            {kcpNatIP: `[]`, wantErr: true},
+		"null must fail":                   {kcpNatIP: `null`, wantErr: true},
+		"empty string must fail":           {kcpNatIP: `""`, wantErr: true},
+		"array with empty entry must fail": {kcpNatIP: `[""]`, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scheme := k8sruntime.NewScheme()
+			require.NoError(t, corev1.AddToScheme(scheme))
+
+			cm := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: "kcp-system"},
+				Data: map[string]string{
+					OperatorIpsKey:      `["2.2.2.2/29"]`,
+					KcpExternalNatIpKey: tc.kcpNatIP,
+				},
+			}
+			kcpClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm).Build()
+
+			operatorIPs, kcpIPs, err := loadIPsFromConfigMap(context.Background(), kcpClient, cmName)
+
+			if tc.wantErr {
+				require.Error(t, err, "KCP IPs would be silently dropped from the ACL: %v", kcpIPs)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"2.2.2.2/29"}, operatorIPs)
+			require.Equal(t, tc.expectedKcpIPs, kcpIPs)
 		})
 	}
 }

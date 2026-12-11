@@ -7,6 +7,7 @@ import (
 
 	imv1 "github.com/kyma-project/infrastructure-manager/api/v1"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/hyperscaler"
+	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -71,8 +72,19 @@ func loadIPsFromConfigMap(ctx context.Context, kcpClient client.Client, aclMapNa
 	}
 
 	kcpIPs, err = unmarshalStringOrSlice([]byte(aclConfigMap.Data[KcpExternalNatIpKey]))
+	if err != nil {
+		return operatorIPs, nil, errors.Wrapf(err,
+			"failed to parse %q in ConfigMap %s/%s: expected a JSON string or array of strings",
+			KcpExternalNatIpKey, aclConfigMap.Namespace, aclMapName)
+	}
 
-	return operatorIPs, kcpIPs, err
+	if len(kcpIPs) == 0 || slices.Contains(kcpIPs, "") {
+		return operatorIPs, nil, errors.Errorf(
+			"%q in ConfigMap %s/%s must contain at least one non-empty CIDR",
+			KcpExternalNatIpKey, aclConfigMap.Namespace, aclMapName)
+	}
+
+	return operatorIPs, kcpIPs, nil
 }
 
 func unmarshalStringOrSlice(data []byte) ([]string, error) {
