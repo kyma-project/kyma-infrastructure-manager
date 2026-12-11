@@ -29,16 +29,9 @@ const (
 )
 
 type FalcoServiceConfig struct {
-	APIVersion   string        `json:"apiVersion"`
-	Kind         string        `json:"kind"`
-	FalcoVersion string        `json:"falcoVersion"`
-	AutoUpdate   bool          `json:"autoUpdate"`
-	Rules        FalcoRules    `json:"rules"`
-	Destinations []FalcoDest   `json:"destinations"`
-}
-
-type FalcoRules struct {
-	Standard []string `json:"standard"`
+	APIVersion   string      `json:"apiVersion"`
+	Kind         string      `json:"kind"`
+	Destinations []FalcoDest `json:"destinations"`
 }
 
 type FalcoDest struct {
@@ -47,15 +40,10 @@ type FalcoDest struct {
 
 func newFalcoServiceConfig() *FalcoServiceConfig {
 	return &FalcoServiceConfig{
-		APIVersion:   "falco.extensions.gardener.cloud/v1alpha1",
-		Kind:         "FalcoServiceConfig",
-		FalcoVersion: "0.40.0",
-		AutoUpdate:   true,
-		Rules: FalcoRules{
-			Standard: []string{"falco-rules"},
-		},
+		APIVersion: "falco.extensions.gardener.cloud/v1alpha1",
+		Kind:       "FalcoServiceConfig",
 		Destinations: []FalcoDest{
-			{Name: "logging"},
+			{Name: "stdout"},
 		},
 	}
 }
