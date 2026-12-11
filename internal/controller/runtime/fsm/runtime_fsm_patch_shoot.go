@@ -6,7 +6,6 @@ import (
 	registrycacheapi "github.com/kyma-project/registry-cache/api/v1beta1"
 	"reflect"
 
-	"github.com/kyma-project/infrastructure-manager/pkg/auditlog"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	gardener "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -291,6 +290,7 @@ func getPatchOptions(ctx context.Context, m *fsm, s *systemState, auditLogConfig
 		ApiServerAclEnabled:             m.ApiServerAclEnabled,
 		ExistingDNS:                     s.shoot.Spec.DNS,
 		NetworkRestrictionGlobalEnabled: m.NetworkRestrictionGlobalEnabled,
+		FalcoEnabled:                    m.FalcoEnabled,
 	}
 
 	if m.RegistryCacheConfigControllerEnabled {
@@ -304,100 +304,11 @@ func getPatchOptions(ctx context.Context, m *fsm, s *systemState, auditLogConfig
 		patchOptions.RegistryCacheGardenSecretNames = registryCacheGardenSecretNames
 	}
 
+	if m.FalcoEnabled && !falcoManagedByGardener(s.shoot) {
+		patchOptions.FalcoEnabled = !isFalcoInstalledByCustomer(ctx, m, s)
+	}
+
 	return patchOptions, nil
-}
-
-// resolveAuditLogData determines which audit log configuration to use based on:
-// - Global feature flag (DedicatedAuditLoggingEnabled)
-// - Runtime flag (spec.auditLogAccessEnabled)
-// - Existing AuditLog assignment
-// Returns the audit log data in extender format and optional state transition in case of error
-func resolveAuditLogData(ctx context.Context, m *fsm, s *systemState) (auditlogs.AuditLogData, stateFn, *ctrl.Result, error) {
-	// Global feature disabled → use shared config
-	if !m.DedicatedAuditLoggingEnabled {
-		return getSharedAuditLogDataWithErrorHandling(ctx, m, s)
-	}
-
-	runtimeID := s.instance.Labels[imv1.LabelKymaRuntimeID]
-
-	// Check if AuditLog is already assigned (irreversibility check)
-	existingData, existingErr := m.AuditLogDataProvider.GetDedicatedAuditLogData(ctx, runtimeID, false)
-	if existingErr == nil {
-		if !s.instance.IsDedicatedAuditLogEnabled() {
-			m.log.Info("Dedicated audit logging is irreversible - ignoring attempt to disable",
-				"runtimeID", runtimeID)
-		}
-		return toExtenderAuditLogData(existingData, true), nil, nil, nil
-	}
-
-	if !s.instance.IsDedicatedAuditLogEnabled() {
-		return getSharedAuditLogDataWithErrorHandling(ctx, m, s)
-	}
-
-	return claimDedicatedAuditLog(ctx, m, s, runtimeID)
-}
-
-// getSharedAuditLogDataWithErrorHandling retrieves shared config and handles errors
-func getSharedAuditLogDataWithErrorHandling(ctx context.Context, m *fsm, s *systemState) (auditlogs.AuditLogData, stateFn, *ctrl.Result, error) {
-	data, err := m.AuditLogDataProvider.GetSharedAuditLogData(
-		ctx,
-		s.instance.Spec.Shoot.Provider.Type,
-		s.instance.Spec.Shoot.Region,
-	)
-
-	if err != nil {
-		m.log.Error(err, msgFailedToConfigureAuditlogs)
-
-		if m.AuditLogMandatory {
-			m.Metrics.IncRuntimeFSMStopCounter()
-			nextState, res, stateErr := updateStateFailedWithErrorAndStop(
-				&s.instance,
-				imv1.ConditionTypeRuntimeProvisioned,
-				imv1.ConditionReasonAuditLogError,
-				msgFailedToConfigureAuditlogs)
-			return auditlogs.AuditLogData{}, nextState, res, stateErr
-		}
-	}
-
-	return toExtenderAuditLogData(data, false), nil, nil, err
-}
-
-// claimDedicatedAuditLog claims an AuditLogCR for upgrade scenario
-func claimDedicatedAuditLog(ctx context.Context, m *fsm, s *systemState, runtimeID string) (auditlogs.AuditLogData, stateFn, *ctrl.Result, error) {
-	m.log.Info("Upgrading shared to dedicated audit logging",
-		"runtimeID", runtimeID,
-		"region", s.instance.Spec.Shoot.Region)
-
-	data, err := m.AuditLogDataProvider.ClaimAuditLog(
-		ctx,
-		s.instance.Spec.Shoot.Region,
-		runtimeID,
-	)
-
-	if err != nil {
-		msg := fmt.Sprintf("Dedicated audit logging requested but no available configuration found: %v", err)
-		m.log.Error(err, "Cannot upgrade runtime to dedicated audit logging")
-		m.Metrics.IncRuntimeFSMStopCounter()
-		nextState, res, stateErr := updateStateFailedWithErrorAndStop(
-			&s.instance,
-			imv1.ConditionTypeRuntimeProvisioned,
-			imv1.ConditionReasonCustomAuditLogError,
-			msg)
-		return auditlogs.AuditLogData{}, nextState, res, stateErr
-	}
-
-	m.log.Info("Successfully claimed dedicated audit log for runtime upgrade",
-		"runtimeID", runtimeID,
-		"tenantID", data.TenantID)
-
-	s.instance.UpdateStatePending(
-		imv1.ConditionTypeCustomAuditLogConfigured,
-		imv1.ConditionReasonCustomAuditLogConfigured,
-		metav1.ConditionUnknown,
-		"Dedicated audit logging claimed, configuring shoot",
-	)
-
-	return toExtenderAuditLogData(data, true), nil, nil, nil
 }
 
 func setRegistryCacheStatusFailed(ctx context.Context, m *fsm, s *systemState) {
@@ -409,15 +320,5 @@ func setRegistryCacheStatusFailed(ctx context.Context, m *fsm, s *systemState) {
 
 	if err = registrycache.NewStatusManager(runtimeClient).SetStatusFailed(ctx, s.instance, registrycacheapi.ConditionReasonRegistryCacheExtensionConfigurationFailed, "failed to apply registry cache configuration"); err != nil {
 		m.log.Error(err, "Failed to set Registry Cache status to failed")
-	}
-}
-
-// toExtenderAuditLogData converts auditlog.AuditLogData to extender auditlogs.AuditLogData
-func toExtenderAuditLogData(data auditlog.AuditLogData, dedicated bool) auditlogs.AuditLogData {
-	return auditlogs.AuditLogData{
-		TenantID:   data.TenantID,
-		ServiceURL: data.ServiceURL,
-		SecretName: data.SecretName,
-		Dedicated:  dedicated,
 	}
 }

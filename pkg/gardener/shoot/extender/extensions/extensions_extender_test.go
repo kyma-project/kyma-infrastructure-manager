@@ -59,6 +59,7 @@ func TestNewExtensionsExtenderForCreate(t *testing.T) {
 		enableNvidiaOpenshell     *bool
 		extensionOrderMap         map[string]int
 		providerType              string
+		falcoEnabled              bool
 	}{
 		{
 			name:                      "Should create all extensions for new Shoot in the right order, network filter is enabled",
@@ -161,6 +162,26 @@ func TestNewExtensionsExtenderForCreate(t *testing.T) {
 			providerType:              hyperscaler.TypeAWS,
 			apiServerACLEnabled:       false,
 		},
+		{
+			name:                      "Should include Falco extension when feature flag is enabled",
+			inputAuditLogData:         auditlogs.AuditLogData{},
+			networkRestrictionEnabled: true,
+			enableNvidiaOpenshell:     nil,
+			extensionOrderMap:         getExpectedExtensionsOrderMapForCreateWithFalco(),
+			providerType:              hyperscaler.TypeAWS,
+			apiServerACLEnabled:       false,
+			falcoEnabled:              true,
+		},
+		{
+			name:                      "Should not include Falco extension when feature flag is disabled",
+			inputAuditLogData:         auditlogs.AuditLogData{},
+			networkRestrictionEnabled: true,
+			enableNvidiaOpenshell:     nil,
+			extensionOrderMap:         getExpectedExtensionsOrderMapForCreateWithoutOptional(),
+			providerType:              hyperscaler.TypeAWS,
+			apiServerACLEnabled:       false,
+			falcoEnabled:              false,
+		},
 	} {
 		t.Run(testcase.name, func(t *testing.T) {
 			providerType := testcase.providerType
@@ -175,7 +196,7 @@ func TestNewExtensionsExtenderForCreate(t *testing.T) {
 				},
 			}
 
-			extender := NewExtensionsExtenderForCreate(context.Background(), fakeClient, config, testcase.inputAuditLogData, testcase.apiServerACLEnabled, testcase.networkRestrictionEnabled)
+			extender := NewExtensionsExtenderForCreate(context.Background(), fakeClient, config, testcase.inputAuditLogData, testcase.apiServerACLEnabled, testcase.networkRestrictionEnabled, testcase.falcoEnabled)
 
 			err := extender(testRuntime, shoot)
 			assert.NoError(t, err)
@@ -210,6 +231,8 @@ func TestNewExtensionsExtenderForCreate(t *testing.T) {
 					verifyACLExtension(t, &ext, mergedACL)
 				case NvidiaOpenshellExtensionType:
 					verifyNvidiaOpenshellExtension(t, ext)
+				case FalcoExtensionType:
+					verifyFalcoExtension(t, ext)
 				}
 			}
 		})
@@ -270,6 +293,7 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 		providerType              string
 		expectedInternalDNS       bool
 		removedExtensionTypes     []string
+		falcoEnabled              bool
 	}{
 		{
 			name:                      "Should add AuditLog extension at the end without changing order and data of other extensions",
@@ -499,6 +523,46 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 			networkRestrictionEnabled: true,
 			expectedInternalDNS:       false,
 		},
+		{
+			name:                      "Should add Falco extension when feature flag is enabled and it does not exist",
+			previousExtensions:        []gardener.Extension{fixNetworkExtension(), fixDNSExtension(), fixCertExtension(), fixOIDCExtensions()},
+			inputAuditLogData:         auditlogs.AuditLogData{},
+			expectedAuditLogData:      auditlogs.AuditLogData{},
+			registryCaches:            nil,
+			enableNetworkFilter:       false,
+			networkRestrictionEnabled: true,
+			falcoEnabled:              true,
+		},
+		{
+			name:                      "Should disable Falco extension when feature flag is disabled and it already exists",
+			previousExtensions:        []gardener.Extension{fixNetworkExtension(), fixDNSExtension(), fixCertExtension(), fixOIDCExtensions(), fixFalcoExtensionEnabled()},
+			inputAuditLogData:         auditlogs.AuditLogData{},
+			expectedAuditLogData:      auditlogs.AuditLogData{},
+			registryCaches:            nil,
+			enableNetworkFilter:       false,
+			networkRestrictionEnabled: true,
+			falcoEnabled:              false,
+		},
+		{
+			name:                      "Should not add Falco extension when feature flag is disabled and it does not exist",
+			previousExtensions:        []gardener.Extension{fixNetworkExtension(), fixDNSExtension(), fixCertExtension(), fixOIDCExtensions()},
+			inputAuditLogData:         auditlogs.AuditLogData{},
+			expectedAuditLogData:      auditlogs.AuditLogData{},
+			registryCaches:            nil,
+			enableNetworkFilter:       false,
+			networkRestrictionEnabled: true,
+			falcoEnabled:              false,
+		},
+		{
+			name:                      "Should update existing Falco extension when feature flag is enabled",
+			previousExtensions:        []gardener.Extension{fixNetworkExtension(), fixDNSExtension(), fixCertExtension(), fixOIDCExtensions(), fixFalcoExtensionEnabled()},
+			inputAuditLogData:         auditlogs.AuditLogData{},
+			expectedAuditLogData:      auditlogs.AuditLogData{},
+			registryCaches:            nil,
+			enableNetworkFilter:       false,
+			networkRestrictionEnabled: true,
+			falcoEnabled:              true,
+		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			testRuntime := fixRuntimeCRForExtensionExtenderTests(testCase.enableNetworkFilter, testCase.registryCaches, testCase.apiServerACL, testCase.providerType, testCase.enableNvidiaOpenshell)
@@ -523,9 +587,10 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 			registryCacheDataProvided := len(testCase.registryCaches) != 0
 			kubeApiServerACLEnabled := AclNeedsToBeEnabled(testCase.apiServerACLEnabled, testRuntime)
 			nvidiaOpenshellExistsInOutput := isNvidiaOpenshellEnabled(testRuntime) || existingExtension(NvidiaOpenshellExtensionType, prevShoot) != nil
+			falcoExistsInOutput := testCase.falcoEnabled || existingExtension(FalcoExtensionType, prevShoot) != nil
 
-			extender := NewExtensionsExtenderForPatch(context.Background(), fakeClient, config, testCase.inputAuditLogData, testCase.previousExtensions, testCase.apiServerACLEnabled, testCase.networkRestrictionEnabled, map[string]string{})
-			orderMap := getExpectedExtensionsOrderMapForPatch(testCase.previousExtensions, testCase.networkRestrictionEnabled, auditLogDataProvided, registryCacheDataProvided, kubeApiServerACLEnabled, nvidiaOpenshellExistsInOutput, testCase.removedExtensionTypes)
+			extender := NewExtensionsExtenderForPatch(context.Background(), fakeClient, config, testCase.inputAuditLogData, testCase.previousExtensions, testCase.apiServerACLEnabled, testCase.networkRestrictionEnabled, map[string]string{}, testCase.falcoEnabled)
+			orderMap := getExpectedExtensionsOrderMapForPatch(testCase.previousExtensions, testCase.networkRestrictionEnabled, auditLogDataProvided, registryCacheDataProvided, kubeApiServerACLEnabled, nvidiaOpenshellExistsInOutput, falcoExistsInOutput, testCase.removedExtensionTypes)
 
 			err := extender(testRuntime, shoot)
 			assert.NoError(t, err)
@@ -571,6 +636,9 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 
 				case NvidiaOpenshellExtensionType:
 					verifyNvidiaOpenshellExtensionInPatch(t, ext, isNvidiaOpenshellEnabled(testRuntime))
+
+				case FalcoExtensionType:
+					verifyFalcoExtensionInPatch(t, ext, testCase.falcoEnabled)
 
 				}
 			}
@@ -672,7 +740,40 @@ func fixNvidiaOpenshellExtensionEnabled() gardener.Extension {
 	}
 }
 
-func getExpectedExtensionsOrderMapForPatch(previousExtensions []gardener.Extension, networkExtAdded bool, auditLogExtAdded bool, registryCacheExtAdded bool, kubeApiServerACLEnabled bool, nvidiaOpenshellInOutput bool, removedExtensionTypes []string) map[string]int {
+func fixFalcoExtensionEnabled() gardener.Extension {
+	return gardener.Extension{
+		Type:     FalcoExtensionType,
+		Disabled: ptr.To(false),
+	}
+}
+
+func verifyFalcoExtension(t *testing.T, ext gardener.Extension) {
+	assert.Equal(t, FalcoExtensionType, ext.Type)
+	require.NotNil(t, ext.Disabled)
+	assert.Equal(t, false, *ext.Disabled)
+	require.NotNil(t, ext.ProviderConfig)
+
+	var cfg FalcoServiceConfig
+	require.NoError(t, json.Unmarshal(ext.ProviderConfig.Raw, &cfg))
+	assert.Equal(t, "falco.extensions.gardener.cloud/v1alpha1", cfg.APIVersion)
+	assert.Equal(t, "FalcoServiceConfig", cfg.Kind)
+	require.Len(t, cfg.Destinations, 1)
+	assert.Equal(t, "stdout", cfg.Destinations[0].Name)
+}
+
+func verifyFalcoExtensionInPatch(t *testing.T, ext gardener.Extension, enabled bool) {
+	assert.Equal(t, FalcoExtensionType, ext.Type)
+	require.NotNil(t, ext.Disabled)
+	assert.Equal(t, !enabled, *ext.Disabled)
+	if enabled {
+		require.NotNil(t, ext.ProviderConfig)
+		var cfg FalcoServiceConfig
+		require.NoError(t, json.Unmarshal(ext.ProviderConfig.Raw, &cfg))
+		assert.Equal(t, "FalcoServiceConfig", cfg.Kind)
+	}
+}
+
+func getExpectedExtensionsOrderMapForPatch(previousExtensions []gardener.Extension, networkExtAdded bool, auditLogExtAdded bool, registryCacheExtAdded bool, kubeApiServerACLEnabled bool, nvidiaOpenshellInOutput bool, falcoInOutput bool, removedExtensionTypes []string) map[string]int {
 	removed := make(map[string]bool, len(removedExtensionTypes))
 	for _, t := range removedExtensionTypes {
 		removed[t] = true
@@ -722,6 +823,13 @@ func getExpectedExtensionsOrderMapForPatch(previousExtensions []gardener.Extensi
 		_, found := extensionOrderMap[NvidiaOpenshellExtensionType]
 		if !found {
 			extensionOrderMap[NvidiaOpenshellExtensionType] = len(extensionOrderMap)
+		}
+	}
+
+	if falcoInOutput {
+		_, found := extensionOrderMap[FalcoExtensionType]
+		if !found {
+			extensionOrderMap[FalcoExtensionType] = len(extensionOrderMap)
 		}
 	}
 
@@ -917,6 +1025,18 @@ func getExpectedExtensionsOrderMapForCreateWithNvidiaOpenshell() map[string]int 
 	extensionOrderMap[DNSExtensionType] = 2
 	extensionOrderMap[OidcExtensionType] = 3
 	extensionOrderMap[NvidiaOpenshellExtensionType] = 4
+
+	return extensionOrderMap
+}
+
+func getExpectedExtensionsOrderMapForCreateWithFalco() map[string]int {
+	extensionOrderMap := make(map[string]int)
+
+	extensionOrderMap[NetworkFilterType] = 0
+	extensionOrderMap[CertExtensionType] = 1
+	extensionOrderMap[DNSExtensionType] = 2
+	extensionOrderMap[OidcExtensionType] = 3
+	extensionOrderMap[FalcoExtensionType] = 4
 
 	return extensionOrderMap
 }
