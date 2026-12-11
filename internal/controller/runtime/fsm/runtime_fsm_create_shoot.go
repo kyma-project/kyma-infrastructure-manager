@@ -134,6 +134,7 @@ func sFnCreateShoot(ctx context.Context, m *fsm, s *systemState) (stateFn, *ctrl
 		MaintenanceTimeWindow:           getMaintenanceTimeWindow(s, m),
 		ApiServerAclEnabled:             m.ApiServerAclEnabled,
 		NetworkRestrictionGlobalEnabled: m.NetworkRestrictionGlobalEnabled,
+		FalcoEnabled:                    m.FalcoEnabled,
 	})
 	if err != nil {
 		m.log.Error(err, "Failed to convert Runtime instance to shoot object")
