@@ -68,7 +68,8 @@ jobs:
   build-image:
     needs: [setup, gate]
     if: ${{ !cancelled() && needs.setup.result == 'success' && needs.gate.result == 'success' }}
-    uses: kyma-project/test-infra/.github/workflows/image-builder.yml@9573e9cfdb9e9a933a1b0cfdfd067f8ba465093c # main
+    # Do NOT pin to a commit SHA: image-builder is owned by kyma-project and must always track @main.
+    uses: kyma-project/test-infra/.github/workflows/image-builder.yml@main
     with:
       name: infrastructure-manager
       dockerfile: Dockerfile
