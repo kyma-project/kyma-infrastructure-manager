@@ -31,7 +31,12 @@ const (
 type FalcoServiceConfig struct {
 	APIVersion   string      `json:"apiVersion"`
 	Kind         string      `json:"kind"`
+	Rules        *FalcoRules `json:"rules"`
 	Destinations []FalcoDest `json:"destinations"`
+}
+
+type FalcoRules struct {
+	Standard []string `json:"standard"`
 }
 
 type FalcoDest struct {
@@ -42,6 +47,9 @@ func newFalcoServiceConfig() *FalcoServiceConfig {
 	return &FalcoServiceConfig{
 		APIVersion: "falco.extensions.gardener.cloud/v1alpha1",
 		Kind:       "FalcoServiceConfig",
+		Rules: &FalcoRules{
+			Standard: []string{"falco-rules"},
+		},
 		Destinations: []FalcoDest{
 			{Name: "stdout"},
 		},
