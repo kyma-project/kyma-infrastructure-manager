@@ -757,6 +757,9 @@ func verifyFalcoExtension(t *testing.T, ext gardener.Extension) {
 	require.NoError(t, json.Unmarshal(ext.ProviderConfig.Raw, &cfg))
 	assert.Equal(t, "falco.extensions.gardener.cloud/v1alpha1", cfg.APIVersion)
 	assert.Equal(t, "FalcoServiceConfig", cfg.Kind)
+	require.NotNil(t, cfg.Rules)
+	require.Len(t, cfg.Rules.Standard, 1)
+	assert.Equal(t, "falco-rules", cfg.Rules.Standard[0])
 	require.Len(t, cfg.Destinations, 1)
 	assert.Equal(t, "stdout", cfg.Destinations[0].Name)
 }
