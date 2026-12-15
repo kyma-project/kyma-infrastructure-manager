@@ -175,7 +175,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 						return nil, nil
 					}
 
-					return NewApiServerACLExtension(nil, nil, "")
+					return NewApiServerACLExtension(nil, nil, nil)
 				}
 
 				operatorIPs, kcpIPs, err := loadIPsFromConfigMap(ctx, kcpClient, config.Kubernetes.KubeApiServer.ACL.ConfigMapName)
