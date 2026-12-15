@@ -21,7 +21,6 @@ import (
 	"slices"
 
 	gardener "github.com/gardener/gardener/pkg/apis/core/v1beta1"
-	"github.com/kyma-project/infrastructure-manager/internal/log_level"
 	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/extensions"
 	appsv1 "k8s.io/api/apps/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -55,7 +54,7 @@ func isFalcoInstalledByCustomer(ctx context.Context, m *fsm, s *systemState) boo
 	}
 
 	if len(dsList.Items) > 0 {
-		m.log.V(log_level.DEBUG).Info("Customer-managed Falco installation detected, skipping Gardener extension", "instance", s.instance.Name)
+		m.log.Info("Falco is already installed on the runtime, the shoot-falco-service extension will not be enabled", "instance", s.instance.Name)
 		return true
 	}
 
