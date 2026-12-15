@@ -204,16 +204,12 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 		},
 		{
 			Type: FalcoExtensionType,
-			Create: func(_ imv1.Runtime, shoot gardener.Shoot) (*gardener.Extension, error) {
+			Create: func(_ imv1.Runtime, _ gardener.Shoot) (*gardener.Extension, error) {
 				if falcoEnabled {
 					return NewFalcoExtension()
 				}
 
-				if existingExtension(FalcoExtensionType, shoot) == nil {
-					return nil, nil
-				}
-
-				return DisableFalcoExtension()
+				return nil, nil
 			},
 			Strategy: StrategyRemove,
 		},

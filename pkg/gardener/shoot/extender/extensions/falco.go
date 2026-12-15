@@ -68,10 +68,3 @@ func NewFalcoExtension() (*gardener.Extension, error) {
 		ProviderConfig: &apimachineryRuntime.RawExtension{Raw: raw},
 	}, nil
 }
-
-func DisableFalcoExtension() (*gardener.Extension, error) {
-	return &gardener.Extension{
-		Type:     FalcoExtensionType,
-		Disabled: ptr.To(true),
-	}, nil
-}

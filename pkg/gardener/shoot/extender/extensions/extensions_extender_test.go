@@ -534,7 +534,7 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 			falcoEnabled:              true,
 		},
 		{
-			name:                      "Should disable Falco extension when feature flag is disabled and it already exists",
+			name:                      "Should remove Falco extension when feature flag is disabled and it already exists",
 			previousExtensions:        []gardener.Extension{fixNetworkExtension(), fixDNSExtension(), fixCertExtension(), fixOIDCExtensions(), fixFalcoExtensionEnabled()},
 			inputAuditLogData:         auditlogs.AuditLogData{},
 			expectedAuditLogData:      auditlogs.AuditLogData{},
@@ -542,6 +542,7 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 			enableNetworkFilter:       false,
 			networkRestrictionEnabled: true,
 			falcoEnabled:              false,
+			removedExtensionTypes:     []string{FalcoExtensionType},
 		},
 		{
 			name:                      "Should not add Falco extension when feature flag is disabled and it does not exist",
@@ -587,7 +588,7 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 			registryCacheDataProvided := len(testCase.registryCaches) != 0
 			kubeApiServerACLEnabled := AclNeedsToBeEnabled(testCase.apiServerACLEnabled, testRuntime)
 			nvidiaOpenshellExistsInOutput := isNvidiaOpenshellEnabled(testRuntime) || existingExtension(NvidiaOpenshellExtensionType, prevShoot) != nil
-			falcoExistsInOutput := testCase.falcoEnabled || existingExtension(FalcoExtensionType, prevShoot) != nil
+			falcoExistsInOutput := testCase.falcoEnabled
 
 			extender := NewExtensionsExtenderForPatch(context.Background(), fakeClient, config, testCase.inputAuditLogData, testCase.previousExtensions, testCase.apiServerACLEnabled, testCase.networkRestrictionEnabled, map[string]string{}, testCase.falcoEnabled)
 			orderMap := getExpectedExtensionsOrderMapForPatch(testCase.previousExtensions, testCase.networkRestrictionEnabled, auditLogDataProvided, registryCacheDataProvided, kubeApiServerACLEnabled, nvidiaOpenshellExistsInOutput, falcoExistsInOutput, testCase.removedExtensionTypes)
@@ -766,14 +767,13 @@ func verifyFalcoExtension(t *testing.T, ext gardener.Extension) {
 
 func verifyFalcoExtensionInPatch(t *testing.T, ext gardener.Extension, enabled bool) {
 	assert.Equal(t, FalcoExtensionType, ext.Type)
+	require.True(t, enabled, "disabled Falco extension must be removed, not present in the output")
 	require.NotNil(t, ext.Disabled)
-	assert.Equal(t, !enabled, *ext.Disabled)
-	if enabled {
-		require.NotNil(t, ext.ProviderConfig)
-		var cfg FalcoServiceConfig
-		require.NoError(t, json.Unmarshal(ext.ProviderConfig.Raw, &cfg))
-		assert.Equal(t, "FalcoServiceConfig", cfg.Kind)
-	}
+	assert.Equal(t, false, *ext.Disabled)
+	require.NotNil(t, ext.ProviderConfig)
+	var cfg FalcoServiceConfig
+	require.NoError(t, json.Unmarshal(ext.ProviderConfig.Raw, &cfg))
+	assert.Equal(t, "FalcoServiceConfig", cfg.Kind)
 }
 
 func getExpectedExtensionsOrderMapForPatch(previousExtensions []gardener.Extension, networkExtAdded bool, auditLogExtAdded bool, registryCacheExtAdded bool, kubeApiServerACLEnabled bool, nvidiaOpenshellInOutput bool, falcoInOutput bool, removedExtensionTypes []string) map[string]int {
