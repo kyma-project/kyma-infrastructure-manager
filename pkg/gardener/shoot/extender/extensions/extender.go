@@ -215,7 +215,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return DisableFalcoExtension()
 			},
-			Strategy: StrategyKeep,
+			Strategy: StrategyRemove,
 		},
 	}, extensionsOnTheShoot)
 }
