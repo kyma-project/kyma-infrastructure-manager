@@ -1,4 +1,4 @@
-# KIM Reconciliation Observability — Operator & L3 Support Reference
+# KIM Reconciliation Observability - Operator and L3 Support Reference
 
 This document describes how the Kyma Infrastructure Manager (KIM) reconciliation process is observable, what exception-reporting mechanisms exist, and what improvements are recommended to better support operators and Level 3 support.
 
