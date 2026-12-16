@@ -526,7 +526,7 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 
 **Actions when Warning threshold is breached:**
 1. Review recent PRs that reduced coverage — identify which paths are untested.
-2. Prioritise covering error paths: FSM permanent failure transitions, deletion/finalizer cleanup, Gardener API error handling.
+2. Prioritize covering error paths: FSM permanent failure transitions, deletion/finalizer cleanup, Gardener API error handling.
 3. Add missing tests before merging the next feature PR.
 
 **Actions when Critical threshold is breached:**
@@ -604,17 +604,17 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 
 ### Regular KPI Review
 
-The team conducts a **quarterly KPI review** covering:
+The team conducts a quarterly KPI review covering the following:
 
-1. **Status review** — traffic-light status for all KPIs against their targets.
-2. **Trend analysis** — which KPIs are improving, stable, or degrading over time?
-3. **Action item follow-up** — were action items from the previous quarter completed?
-4. **Stakeholder session** — Varban and Artur are invited to the quarterly review to:
+- **Status review** - traffic-light status for all KPIs against their targets.
+- **Trend analysis** - which KPIs are improving, stable, or degrading over time?
+- **Action item follow-up** - were action items from the previous quarter completed?
+- **Stakeholder session** - Varban and Artur are invited to the quarterly review to:
    - Validate that the KPIs still reflect business objectives and management expectations.
    - Raise new requirements or adjust thresholds based on customer feedback.
    - Review open incidents and their resolution quality.
 
-In addition, a **weekly dashboard review** is conducted during the team sync to catch emerging issues early.
+In addition, a weekly dashboard review is conducted during the team sync to catch emerging issues early.
 
 | Activity | Frequency | Owner |
 |----------|-----------|-------|
@@ -637,7 +637,7 @@ In addition, a **weekly dashboard review** is conducted during the team sync to 
 
 ### Feedback Loop
 
-This document is a living specification. Changes to KPI definitions, thresholds, or action plans should be:
+This document is a living specification. Changes to KPI definitions, thresholds, or action plans must proceed as follows:
 
 - Proposed as a pull request to this file.
 - Reviewed by at least one team member and one stakeholder (Varban or Artur) before merging.
@@ -645,7 +645,7 @@ This document is a living specification. Changes to KPI definitions, thresholds,
 
 ### Continuous Improvement Commitment
 
-The KPIs defined here support continuous improvement by:
+The KPIs defined here support continuous improvement in the following ways:
 
 - **Proactive issue identification:** Real-time alerting on warning thresholds catches degradation before it becomes customer-visible.
 - **Transparency across teams:** The shared dashboard and quarterly review ensure reliability and quality are visible to all stakeholders, not just engineers.
@@ -658,7 +658,7 @@ KPI thresholds marked as "Target" represent the agreed operating standard. Breac
 
 ## Missing Metrics — Implementation Priority
 
-Several KPIs above reference metrics that do not yet exist. Their implementation is tracked in [reconciliation-observability.md §9](./reconciliation-observability.md).
+Several KPIs in this document reference metrics that do not yet exist. Their implementation is tracked in [reconciliation-observability.md §9](./reconciliation-observability.md).
 
 | Missing Metric | Affects KPIs | Priority |
 |----------------|-------------|----------|
@@ -667,7 +667,7 @@ Several KPIs above reference metrics that do not yet exist. Their implementation
 | `infrastructure_manager_reconciliation_errors_total{step, reason, provider}` | KPI-3 | Medium |
 | `reason` label on `infrastructure_manager_im_runtime_state` | KPI-2, KPI-3 | Low |
 
-Until these metrics are implemented, the affected KPIs are measured via log analysis or approximated using available signals as described in each KPI section.
+Until these metrics are implemented, the affected KPIs are measured through log analysis or approximated using available signals as described in each KPI section.
 
 ---
 
