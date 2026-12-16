@@ -1,6 +1,6 @@
 # KIM Key Performance Indicators (KPIs)
 
-This document defines the Key Performance Indicators (KPIs) for the Kyma Infrastructure Manager (KIM). It specifies what each KPI measures, why it was chosen, how it is measured technically, and what actions must be taken when a threshold is breached.
+This document defines the Key Performance Indicators (KPIs) for Kyma Infrastructure Manager (KIM). It specifies what each KPI measures, why it was chosen, how it is measured technically, and what actions must be taken when a threshold is breached.
 
 ## Purpose and Principles
 
@@ -71,7 +71,7 @@ KPIs are reviewed quarterly and updated whenever architectural changes affect wh
 ```
 Provisioning Success Rate =
   count(Runtimes that transitioned to Ready in the window)
-  ─────────────────────────────────────────────────────── × 100
+  ------------------------------------------------------- x 100
   count(Runtimes that reached Ready or Failed in the window)
 ```
 
@@ -112,7 +112,7 @@ Until the duration histogram is available, this KPI cannot be derived from `Reco
 
 ### KPI-2 - Failed Runtime Count
 
-**Definition:** The number of Runtime CRs currently in `status.state = Failed` (i.e., non-recoverable error, no automatic retry).
+**Definition:** The number of Runtime custom resources (CRs) currently in `status.state = Failed` (that is, non-recoverable error, no automatic retry).
 
 **Why this KPI:** Every Runtime in `Failed` state represents a cluster that a customer cannot use and that requires explicit human intervention to recover. Unlike a transient error (which self-heals), `Failed` is a terminal state - it does not decrease on its own. A non-zero count is always an actionable signal.
 
@@ -142,7 +142,7 @@ This is the "Cumulative Failed Runtimes" panel in the Plutono dashboard (note: d
 4. Record resolution in the tracking issue.
 
 **Actions when Critical threshold is breached:**
-1. Trigger P1 incident.
+1. Trigger a priority 1 (P1) incident.
 2. Determine if failures share a common reason (systemic) or are isolated.
 3. If systemic (`SeedNotFound` in a specific region, or all `AuditLogErr`), escalate to the responsible sub-team and block new provisioning in that region/configuration through KEB until resolved.
 
@@ -174,7 +174,7 @@ This is the "Unexpected Runtime processing stops" panel in the Plutono dashboard
 4. If the rate is new and coincides with a recent KIM deployment, consider rolling back.
 
 **Actions when Critical threshold is breached:**
-1. Trigger P1 incident immediately.
+1. Trigger a priority 1 (P1) incident immediately.
 2. Check if a recent deployment introduced a regression.
 3. Evaluate rollback of the last KIM deployment.
 
@@ -250,7 +250,7 @@ rate(rest_client_requests_total{job="infrastructure-manager-metrics", host=~".*g
 3. The KIM rate limiter (`--gardener-ratelimiter-qps`) backs off automatically; no immediate action needed unless the rate persists.
 
 **Actions when Critical threshold is breached:**
-1. Trigger P1 incident and contact the Gardener team.
+1. Trigger a priority 1 (P1) incident and contact the Gardener team.
 2. If Gardener is confirmed unavailable, suspend new provisioning requests in coordination with KEB.
 
 ## Performance KPIs
@@ -298,7 +298,7 @@ Until the metric is available, derive terminal transitions from Kubernetes Event
 4. Check Gardener seed status for the affected regions.
 
 **Actions when Critical threshold is breached:**
-1. Trigger a P2 incident.
+1. Trigger a priority 2 (P2) incident.
 2. Check for seed saturation in Gardener.
 3. Identify if the bootstrapper is stalling: check `infrastructure_manager_im_runtime_state` for runtimes with `RuntimeBootstrapperInstallationInProgress` remaining > 30 minutes.
 4. If worker saturation is the cause, update `--runtime-ctrl-workers-cnt` and restart the KIM Pods as a temporary mitigation.
@@ -311,7 +311,7 @@ Until the metric is available, derive terminal transitions from Kubernetes Event
 
 **How to measure:**
 
-Currently approximated by correlating log timestamps (when `state=Pending` was first set) against the current time. Once the end-to-end duration metric (KPI-6) is available:
+Currently approximated by correlating log timestamps (when `state=Pending` was first set) against the current time. Once the end-to-end duration metric (KPI-6) is available, use the following query:
 
 ```promql
 # Runtimes stuck in Pending > 40 minutes (derived once duration metric exists)
@@ -337,7 +337,7 @@ Until then: alert on Runtimes in `Pending` state combined with absence of recent
 6. If the bootstrapper is stuck (`RuntimeBootstrapperInstallationInProgress` > 30 min), check bootstrapper logs on the Kyma runtime.
 
 **Actions when Critical threshold is breached:**
-1. Trigger P2 incident.
+1. Trigger a priority 2 (P2) incident.
 2. Follow the investigation steps listed for the Warning threshold.
 3. If Gardener has no information about the Shoot or the Shoot is in `Error` state, consider deleting the Runtime CR and re-provisioning (coordinate with KEB team).
 
@@ -382,7 +382,7 @@ sum(infrastructure_manager_im_gardener_clusters_state) by (state)
 5. If a specific GardenerCluster CR is stuck, trigger manual re-reconciliation by patching an annotation.
 
 **Actions when Critical threshold is breached:**
-1. Trigger P1 incident immediately.
+1. Trigger a priority 1 (P1) incident immediately.
 2. Manually trigger kubeconfig rotation by adding the `operator.kyma-project.io/force-kubeconfig-rotation: "true"` annotation to the affected GardenerCluster CR. This uses the controller's normal reconciliation path to fetch and publish the replacement, avoiding credential gaps that could occur from deleting the Secret directly.
 3. Conduct a post-incident review to understand why the rotation window was missed.
 
@@ -464,7 +464,7 @@ The recording rule `kim_any_pod_ready` should evaluate `max(kube_pod_status_read
 4. Verify liveness probe endpoint `:8081/healthz` responds.
 
 **Actions when Critical threshold is breached:**
-1. Trigger P1 incident immediately.
+1. Trigger a priority 1 (P1) incident immediately.
 2. Check node health for the nodes hosting KIM Pods.
 3. Check for OOMKill events: `kubectl describe pod -n kcp-system <pod-name>`.
 4. If the Pod cannot start, roll back to the last known-good image.
@@ -640,4 +640,4 @@ Until these metrics are implemented, the affected KPIs are measured through log 
 - [Quality Requirements](./contributor/architecture/01-100-quality-requirements.md)
 - [Introduction and Goals](./contributor/architecture/01-10-introduction-and-goals.md)
 - [Plutono Dashboard: Infrastructure Manager](https://plutono.cp.kyma.cloud.sap/d/R0wzpHTSk/infrastructure-manager) (internal, requires SAP access)
-- Metrics source: `internal/controller/metrics/metrics.go`
+- [Metrics source: internal/controller/metrics/metrics.go](../internal/controller/metrics/metrics.go)
