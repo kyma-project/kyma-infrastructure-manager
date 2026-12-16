@@ -4,7 +4,7 @@ This document describes how the Kyma Infrastructure Manager (KIM) reconciliation
 
 ---
 
-## 1. Reconciliation Process Overview
+## Reconciliation Process Overview
 
 KIM manages the full lifecycle of Kyma cluster infrastructure (provisioning, updates, deletion) through a **Finite State Machine (FSM)**. Every change to a Runtime custom resource (CR) triggers a reconciliation run that steps through states sequentially until the cluster reaches a stable condition or a terminal error occurs.
 
@@ -63,7 +63,7 @@ sFnTakeSnapshot → sFnInitialize (detects deletionTimestamp)
 
 ---
 
-## 2. Exception Reporting - What Is Already in Place
+## Exception Reporting - What Is Already in Place
 
 ### 2.1 Runtime CR Status (`status.state`)
 
@@ -213,7 +213,7 @@ Counts FSM runs that ended with a permanent (non-retriable) error. Incremented w
 
 ---
 
-## 3. Structured Logging
+## Structured Logging
 
 KIM uses `logr` with a `zap` backend. Log format is JSON in production mode (default) and console in development mode (`-zap-devel`).
 
@@ -267,63 +267,61 @@ Selected FSM state functions add further per-message contextual fields, includin
 
 ## Investigate a Failed Runtime
 
-### Step 1 — Check the Runtime CR state and conditions
+1. Check the Runtime CR state and conditions.
 
-```bash
-kubectl get runtime <name> -n kcp-system
-kubectl describe runtime <name> -n kcp-system
-```
+   ```bash
+   kubectl get runtime <name> -n kcp-system
+   kubectl describe runtime <name> -n kcp-system
+   ```
 
-Look at:
-- `status.state` — overall state
-- `status.conditions` — each condition's `Status`, `Reason`, and `Message`
-- `Events` section — timeline of state changes
+   Look at:
+   - `status.state` — overall state
+   - `status.conditions` — each condition's `Status`, `Reason`, and `Message`
+   - `Events` section — timeline of state changes
 
-### Step 2 — Check metrics
+2. Check metrics.
 
-```promql
-# All runtimes currently in Failed state
-infrastructure_manager_im_runtime_state{state="Failed"}
+   ```promql
+   # All runtimes currently in Failed state
+   infrastructure_manager_im_runtime_state{state="Failed"}
 
-# Trend of unrecoverable errors
-rate(unexpected_stops_total[5m])
+   # Trend of unrecoverable errors
+   rate(unexpected_stops_total[5m])
 
-# Kubeconfigs about to expire (within 1 hour)
-infrastructure_manager_im_kubeconfig_expiration < (time() + 3600)
-```
+   # Kubeconfigs about to expire (within 1 hour)
+   infrastructure_manager_im_kubeconfig_expiration < (time() + 3600)
+   ```
 
-### Step 3 — Check KIM logs
+3. Check KIM logs.
 
-```bash
-# All log lines for a specific runtime
-kubectl logs -n kcp-system -l control-plane=infrastructure-manager | grep <runtime-name>
+   ```bash
+   # All log lines for a specific runtime
+   kubectl logs -n kcp-system -l control-plane=infrastructure-manager | grep <runtime-name>
 
-# All error-level logs
-kubectl logs -n kcp-system -l control-plane=infrastructure-manager | jq 'select(.level=="error")'
+   # All error-level logs
+   kubectl logs -n kcp-system -l control-plane=infrastructure-manager | jq 'select(.level=="error")'
 
-# Gardener last errors reported by FSM
-kubectl logs -n kcp-system -l control-plane=infrastructure-manager | grep "last errors"
-```
+   # Gardener last errors reported by FSM
+   kubectl logs -n kcp-system -l control-plane=infrastructure-manager | grep "last errors"
+   ```
 
-### Step 4 — Check Gardener Shoot directly
+4. Check Gardener Shoot directly. For `Provisioned` condition errors, the root cause is often in the Gardener Shoot.
 
-For `Provisioned` condition errors, the root cause is often in the Gardener Shoot:
+   ```bash
+   kubectl get shoot <shoot-name> -n <gardener-project-namespace> -o jsonpath='{.status.lastOperation}'
+   kubectl get shoot <shoot-name> -n <gardener-project-namespace> -o jsonpath='{.status.lastErrors}'
+   ```
 
-```bash
-kubectl get shoot <shoot-name> -n <gardener-project-namespace> -o jsonpath='{.status.lastOperation}'
-kubectl get shoot <shoot-name> -n <gardener-project-namespace> -o jsonpath='{.status.lastErrors}'
-```
+5. Check GardenerCluster CR (kubeconfig issues).
 
-### Step 5 — Check GardenerCluster CR (kubeconfig issues)
-
-```bash
-kubectl get gardenerclusters -n kcp-system -l kyma-project.io/runtime-id=<runtime-id>
-kubectl describe gardenercluster <name> -n kcp-system
-```
+   ```bash
+   kubectl get gardenerclusters -n kcp-system -l kyma-project.io/runtime-id=<runtime-id>
+   kubectl describe gardenercluster <name> -n kcp-system
+   ```
 
 ---
 
-## 5. Permanent versus Transient Errors
+## Permanent versus Transient Errors
 
 Understanding whether an error self-heals is critical for operator response.
 
@@ -356,7 +354,7 @@ The following states resolve automatically unless there is a persistent external
 
 ---
 
-## 6. Audit Log Error Path
+## Audit Log Error Path
 
 Audit logging has special behavior controlled by the `-audit-log-mandatory` flag (default: `true`).
 
@@ -370,7 +368,7 @@ For dedicated audit log (`-dedicated-audit-logging-enabled`):
 
 ---
 
-## 7. Reconciliation Suspension
+## Reconciliation Suspension
 
 An operator can suspend Shoot patch reconciliation for a specific Runtime by adding the annotation:
 
@@ -382,7 +380,7 @@ While this annotation is present, KIM skips the Shoot patching step (the `should
 
 ---
 
-## 8. Plutono or Grafana Dashboard
+## Plutono or Grafana Dashboard
 
 KIM has a production dashboard at **Infrastructure Manager** (UID `R0wzpHTSk`) hosted on the internal Plutono instance at `plutono.cp.kyma.cloud.sap`. The dashboard is organized into five rows.
 
@@ -453,7 +451,7 @@ The dashboard covers the most important signals but has the following gaps relev
 
 ---
 
-## 9. Gaps and Recommended Improvements
+## Gaps and Recommended Improvements
 
 The following gaps exist against the requirements for full operator and L3 support observability.
 
@@ -557,7 +555,7 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 ---
 
-## 10. Summary - Current Coverage versus Requirements
+## Summary - Current Coverage versus Requirements
 
 | Requirement | Coverage | Gap |
 |-------------|----------|-----|
@@ -572,7 +570,7 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 ---
 
-## 11. References
+## References
 
 - [Plutono Dashboard: Infrastructure Manager](https://plutono.cp.kyma.cloud.sap/d/R0wzpHTSk/infrastructure-manager?orgId=1) (internal, requires SAP access)
 - [KIM Configuration Parameters](./kim-configuration.md)
