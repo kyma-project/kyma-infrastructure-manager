@@ -196,7 +196,14 @@ func TestNewExtensionsExtenderForCreate(t *testing.T) {
 				},
 			}
 
-			extender := NewExtensionsExtenderForCreate(context.Background(), fakeClient, config, testcase.inputAuditLogData, testcase.apiServerACLEnabled, testcase.networkRestrictionEnabled, testcase.falcoEnabled)
+			extender := NewExtensionsExtenderForCreate(context.Background(), CreateExtendersParams{
+				KcpClient:                           fakeClient,
+				Config:                              config,
+				AuditLogData:                        testcase.inputAuditLogData,
+				ApiServerAclEnabled:                 testcase.apiServerACLEnabled,
+				NetworkingRestrictionsGlobalEnabled: testcase.networkRestrictionEnabled,
+				FalcoEnabled:                        testcase.falcoEnabled,
+			})
 
 			err := extender(testRuntime, shoot)
 			assert.NoError(t, err)
@@ -590,7 +597,16 @@ func TestNewExtensionsExtenderForPatch(t *testing.T) {
 			nvidiaOpenshellExistsInOutput := isNvidiaOpenshellEnabled(testRuntime) || existingExtension(NvidiaOpenshellExtensionType, prevShoot) != nil
 			falcoExistsInOutput := testCase.falcoEnabled
 
-			extender := NewExtensionsExtenderForPatch(context.Background(), fakeClient, config, testCase.inputAuditLogData, testCase.previousExtensions, testCase.apiServerACLEnabled, testCase.networkRestrictionEnabled, map[string]string{}, testCase.falcoEnabled)
+			extender := NewExtensionsExtenderForPatch(context.Background(), PatchExtendersParams{
+				KcpClient:                           fakeClient,
+				Config:                              config,
+				AuditLogData:                        testCase.inputAuditLogData,
+				ExtensionsOnTheShoot:                testCase.previousExtensions,
+				RegistryCacheGardenSecretNames:      map[string]string{},
+				ApiServerAclEnabled:                 testCase.apiServerACLEnabled,
+				NetworkingRestrictionsGlobalEnabled: testCase.networkRestrictionEnabled,
+				FalcoEnabled:                        testCase.falcoEnabled,
+			})
 			orderMap := getExpectedExtensionsOrderMapForPatch(testCase.previousExtensions, testCase.networkRestrictionEnabled, auditLogDataProvided, registryCacheDataProvided, kubeApiServerACLEnabled, nvidiaOpenshellExistsInOutput, falcoExistsInOutput, testCase.removedExtensionTypes)
 
 			err := extender(testRuntime, shoot)

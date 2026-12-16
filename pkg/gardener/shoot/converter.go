@@ -97,7 +97,14 @@ func NewConverterCreate(ctx context.Context, opts CreateOpts) Converter {
 	if !opts.DNS.IsGardenerInternal() {
 		extendersForCreate = append(extendersForCreate, extender2.NewDNSExtenderForCreate(opts.DNS.SecretName, opts.DNS.DomainPrefix, opts.DNS.ProviderType))
 	}
-	extendersForCreate = append(extendersForCreate, extensions.NewExtensionsExtenderForCreate(ctx, opts.KcpClient, opts.ConverterConfig, opts.AuditLogData, opts.ApiServerAclEnabled, opts.NetworkRestrictionGlobalEnabled, opts.FalcoEnabled))
+	extendersForCreate = append(extendersForCreate, extensions.NewExtensionsExtenderForCreate(ctx, extensions.CreateExtendersParams{
+		KcpClient:                           opts.KcpClient,
+		Config:                              opts.ConverterConfig,
+		AuditLogData:                        opts.AuditLogData,
+		ApiServerAclEnabled:                 opts.ApiServerAclEnabled,
+		NetworkingRestrictionsGlobalEnabled: opts.NetworkRestrictionGlobalEnabled,
+		FalcoEnabled:                        opts.FalcoEnabled,
+	}))
 	extendersForCreate = append(extendersForCreate,
 		extender2.NewKubernetesExtender(opts.Kubernetes.DefaultVersion, ""))
 
@@ -134,7 +141,16 @@ func NewConverterPatch(ctx context.Context, opts PatchOpts) Converter {
 
 	extendersForPatch = append(extendersForPatch,
 		extender2.NewResourcesExtenderForPatch(opts.Resources, opts.RegistryCacheGardenSecretNames),
-		extensions.NewExtensionsExtenderForPatch(ctx, opts.KcpClient, opts.ConverterConfig, opts.AuditLogData, opts.Extensions, opts.ApiServerAclEnabled, opts.NetworkRestrictionGlobalEnabled, opts.RegistryCacheGardenSecretNames, opts.FalcoEnabled))
+		extensions.NewExtensionsExtenderForPatch(ctx, extensions.PatchExtendersParams{
+			KcpClient:                           opts.KcpClient,
+			Config:                              opts.ConverterConfig,
+			AuditLogData:                        opts.AuditLogData,
+			ExtensionsOnTheShoot:                opts.Extensions,
+			RegistryCacheGardenSecretNames:      opts.RegistryCacheGardenSecretNames,
+			ApiServerAclEnabled:                 opts.ApiServerAclEnabled,
+			NetworkingRestrictionsGlobalEnabled: opts.NetworkRestrictionGlobalEnabled,
+			FalcoEnabled:                        opts.FalcoEnabled,
+		}))
 
 	if !opts.DNS.IsGardenerInternal() {
 		extendersForPatch = append(extendersForPatch, extender2.NewDNSExtenderForPatch(opts.DNS.SecretName, opts.DNS.DomainPrefix, opts.DNS.ProviderType, opts.ExistingDNS))
