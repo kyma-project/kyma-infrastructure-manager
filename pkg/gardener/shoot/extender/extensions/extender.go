@@ -28,7 +28,24 @@ type Extension struct {
 	Strategy Strategy
 }
 
-func NewExtensionsExtenderForCreate(ctx context.Context, kcpClient client.Client, config config.ConverterConfig, auditLogData auditlogs.AuditLogData, apiServerAclEnabled, networkingRestrictionsGlobalEnabled bool) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
+// CreateExtendersParams groups the parameters required to build the extensions extender for the create path.
+type CreateExtendersParams struct {
+	KcpClient                           client.Client
+	Config                              config.ConverterConfig
+	AuditLogData                        auditlogs.AuditLogData
+	ApiServerAclEnabled                 bool
+	NetworkingRestrictionsGlobalEnabled bool
+	FalcoEnabled                        bool
+}
+
+func NewExtensionsExtenderForCreate(ctx context.Context, params CreateExtendersParams) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
+	kcpClient := params.KcpClient
+	config := params.Config
+	auditLogData := params.AuditLogData
+	apiServerAclEnabled := params.ApiServerAclEnabled
+	networkingRestrictionsGlobalEnabled := params.NetworkingRestrictionsGlobalEnabled
+	falcoEnabled := params.FalcoEnabled
+
 	return newExtensionsExtender([]Extension{
 		{
 			Type: NetworkFilterType,
@@ -91,10 +108,40 @@ func NewExtensionsExtenderForCreate(ctx context.Context, kcpClient client.Client
 				return EnableNvidiaOpenshellExtension()
 			},
 		},
+		{
+			Type: FalcoExtensionType,
+			Create: func(_ imv1.Runtime, _ gardener.Shoot) (*gardener.Extension, error) {
+				if !falcoEnabled {
+					return nil, nil
+				}
+				return NewFalcoExtension()
+			},
+		},
 	}, nil)
 }
 
-func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client, config config.ConverterConfig, auditLogData auditlogs.AuditLogData, extensionsOnTheShoot []gardener.Extension, apiServerAclEnabled, networkingRestrictionsGlobalEnabled bool, registryCacheGardenSecretNames map[string]string) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
+// PatchExtendersParams groups the parameters required to build the extensions extender for the patch path.
+type PatchExtendersParams struct {
+	KcpClient                           client.Client
+	Config                              config.ConverterConfig
+	AuditLogData                        auditlogs.AuditLogData
+	ExtensionsOnTheShoot                []gardener.Extension
+	RegistryCacheGardenSecretNames      map[string]string
+	ApiServerAclEnabled                 bool
+	NetworkingRestrictionsGlobalEnabled bool
+	FalcoEnabled                        bool
+}
+
+func NewExtensionsExtenderForPatch(ctx context.Context, params PatchExtendersParams) func(runtime imv1.Runtime, shoot *gardener.Shoot) error {
+	kcpClient := params.KcpClient
+	config := params.Config
+	auditLogData := params.AuditLogData
+	extensionsOnTheShoot := params.ExtensionsOnTheShoot
+	apiServerAclEnabled := params.ApiServerAclEnabled
+	networkingRestrictionsGlobalEnabled := params.NetworkingRestrictionsGlobalEnabled
+	registryCacheGardenSecretNames := params.RegistryCacheGardenSecretNames
+	falcoEnabled := params.FalcoEnabled
+
 	return newExtensionsExtender([]Extension{
 		{
 			Type: AuditlogExtensionType,
@@ -132,6 +179,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return nil, nil
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: NetworkFilterType,
@@ -141,12 +189,14 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 				}
 				return NewNetworkFilterExtension(runtime.Spec.Security.Networking.Filter)
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: DNSExtensionType,
 			Create: func(_ imv1.Runtime, shoot gardener.Shoot) (*gardener.Extension, error) {
 				return dnsExtensionForPatch(config.DNS, shoot)
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: RegistryCacheExtensionType,
@@ -173,6 +223,7 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return NewApiServerACLExtension(runtime.Spec.Shoot.Kubernetes.KubeAPIServer.ACL.AllowedCIDRs, operatorIPs, kcpIPs)
 			},
+			Strategy: StrategyKeep,
 		},
 		{
 			Type: NvidiaOpenshellExtensionType,
@@ -187,6 +238,18 @@ func NewExtensionsExtenderForPatch(ctx context.Context, kcpClient client.Client,
 
 				return DisableNvidiaOpenshellExtension()
 			},
+			Strategy: StrategyKeep,
+		},
+		{
+			Type: FalcoExtensionType,
+			Create: func(_ imv1.Runtime, _ gardener.Shoot) (*gardener.Extension, error) {
+				if falcoEnabled {
+					return NewFalcoExtension()
+				}
+
+				return nil, nil
+			},
+			Strategy: StrategyRemove,
 		},
 	}, extensionsOnTheShoot)
 }
