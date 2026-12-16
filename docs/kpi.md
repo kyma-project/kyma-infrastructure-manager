@@ -2,48 +2,42 @@
 
 This document defines the Key Performance Indicators (KPIs) for the Kyma Infrastructure Manager (KIM). It specifies what each KPI measures, why it was chosen, how it is measured technically, and what actions must be taken when a threshold is breached.
 
----
-
 ## Purpose and Principles
 
-These KPIs are designed to:
+These KPIs serve the following purposes:
 
-- Reflect **technical performance, reliability, scalability, and product health** in a way that maps directly to observable signals in production.
-- Provide a **shared understanding** across the KIM team, stakeholders (Varban, Artur), and dependent teams (KEB, SRE, L3 support) so that every person interprets a KPI the same way.
-- Define **operational action plans** — not just thresholds, but concrete steps owners must take when a KPI is breached.
-- Support **continuous improvement and proactive issue identification** by making degradation visible before it becomes a user-facing incident.
+- Reflect technical performance, reliability, scalability, and product health in a way that maps directly to observable signals in production.
+- Provide a shared understanding across the KIM team, stakeholders (Varban, Artur), and dependent teams (Kyma Environment Broker (KEB), SRE, L3 support) so that every person interprets a KPI the same way.
+- Define operational action plans - not just thresholds, but concrete steps owners must take when a KPI is breached.
+- Support continuous improvement and proactive issue identification by making degradation visible before it becomes a user-facing incident.
 
 KPIs are reviewed quarterly and updated whenever architectural changes affect what is measurable or what matters to the business.
 
----
-
 ## Table of Contents
 
-1. [KPI Overview](#kpi-overview)
-2. [Reliability KPIs](#reliability-kpis)
-   - [KPI-1 Provisioning Success Rate](#kpi-1--provisioning-success-rate)
-   - [KPI-2 Failed Runtime Count](#kpi-2--failed-runtime-count)
-   - [KPI-3 Unrecoverable FSM Stop Rate](#kpi-3--unrecoverable-fsm-stop-rate)
-   - [KPI-4 Controller Reconcile Error Rate](#kpi-4--controller-reconcile-error-rate)
-   - [KPI-5 Gardener API Error Rate](#kpi-5--gardener-api-error-rate)
-3. [Performance KPIs](#performance-kpis)
-   - [KPI-6 Time to Ready](#kpi-6--time-to-ready-provisioning-duration)
-   - [KPI-7 Pending Runtime Duration](#kpi-7--pending-runtime-duration)
-4. [Security KPIs](#security-kpis)
-   - [KPI-8 Kubeconfig Rotation Success Rate](#kpi-8--kubeconfig-rotation-success-rate)
-5. [Scalability KPIs](#scalability-kpis)
-   - [KPI-9 Work Queue Depth](#kpi-9--work-queue-depth)
-6. [Availability KPIs](#availability-kpis)
-   - [KPI-10 KIM Pod Availability](#kpi-10--kim-pod-availability)
-7. [Code Quality & Maintenance KPIs](#code-quality--maintenance-kpis)
-   - [KPI-11 Test Coverage](#kpi-11--test-coverage)
-   - [KPI-12 Critical Open Bug Age](#kpi-12--critical-open-bug-age)
-   - [KPI-13 Mean Time to Recovery (MTTR)](#kpi-13--mean-time-to-recovery-mttr)
-8. [Review Process and Stakeholder Alignment](#review-process-and-stakeholder-alignment)
-9. [Missing Metrics — Implementation Priority](#missing-metrics--implementation-priority)
-10. [References](#references)
-
----
+- [KPI Overview](#kpi-overview)
+- [Reliability KPIs](#reliability-kpis)
+  - [KPI-1 Provisioning Success Rate](#kpi-1--provisioning-success-rate)
+  - [KPI-2 Failed Runtime Count](#kpi-2--failed-runtime-count)
+  - [KPI-3 Unrecoverable FSM Stop Rate](#kpi-3--unrecoverable-fsm-stop-rate)
+  - [KPI-4 Controller Reconcile Error Rate](#kpi-4--controller-reconcile-error-rate)
+  - [KPI-5 Gardener API Error Rate](#kpi-5--gardener-api-error-rate)
+- [Performance KPIs](#performance-kpis)
+  - [KPI-6 Time to Ready](#kpi-6--time-to-ready-provisioning-duration)
+  - [KPI-7 Pending Runtime Duration](#kpi-7--pending-runtime-duration)
+- [Security KPIs](#security-kpis)
+  - [KPI-8 Kubeconfig Rotation Success Rate](#kpi-8--kubeconfig-rotation-success-rate)
+- [Scalability KPIs](#scalability-kpis)
+  - [KPI-9 Work Queue Depth](#kpi-9--work-queue-depth)
+- [Availability KPIs](#availability-kpis)
+  - [KPI-10 KIM Pod Availability](#kpi-10--kim-pod-availability)
+- [Code Quality & Maintenance KPIs](#code-quality--maintenance-kpis)
+  - [KPI-11 Test Coverage](#kpi-11--test-coverage)
+  - [KPI-12 Critical Open Bug Age](#kpi-12--critical-open-bug-age)
+  - [KPI-13 Mean Time to Recovery (MTTR)](#kpi-13--mean-time-to-recovery-mttr)
+- [Review Process and Stakeholder Alignment](#review-process-and-stakeholder-alignment)
+- [Missing Metrics - Implementation Priority](#missing-metrics--implementation-priority)
+- [References](#references)
 
 ## KPI Overview
 
@@ -65,15 +59,13 @@ KPIs are reviewed quarterly and updated whenever architectural changes affect wh
 
 ¹ This metric does not yet exist. See the [gap in reconciliation-observability.md §9.1](./reconciliation-observability.md) for the implementation recommendation. Until it is implemented, Time to Ready is approximated from Kubernetes Events.
 
----
-
 ## Reliability KPIs
 
-### KPI-1 — Provisioning Success Rate
+### KPI-1 - Provisioning Success Rate
 
 **Definition:** The percentage of cluster provisioning requests that reach `status.state = Ready` within the agreed time window, out of all provisioning attempts that have reached a terminal state (`Ready` or `Failed`).
 
-**Why this KPI:** This is the primary end-user-visible outcome of KIM. Every time a customer provisions a Kyma runtime via BTP, KIM is responsible for delivering a functional cluster. A declining success rate directly translates to failed customer orders, SLA violations, and escalations to management. It is the single most important indicator of product health.
+**Why this KPI:** This is the primary end-user-visible outcome of KIM. Every time a customer provisions a Kyma runtime using SAP BTP (Business Technology Platform), KIM is responsible for delivering a functional cluster. A declining success rate directly translates to failed customer orders, service level agreement (SLA) violations, and escalations to management. It is the single most important indicator of product health.
 
 **Formula:**
 ```
@@ -108,7 +100,7 @@ Until the duration histogram is available, this KPI cannot be derived from `Reco
 **Actions when Warning threshold is breached:**
 1. Check `infrastructure_manager_im_runtime_state{state="Failed"}` to identify which Runtimes are failing.
 2. Use `kubectl describe runtime <name>` to read `status.conditions` and identify the failing condition reason.
-3. Check whether failures are clustered by provider, region, or tenant — this distinguishes infrastructure problems from configuration problems.
+3. Check whether failures are clustered by provider, region, or tenant - this distinguishes infrastructure problems from configuration problems.
 4. Review KIM logs for recurring error patterns: `kubectl logs -n kcp-system -l control-plane=infrastructure-manager | grep -E "(error|AuditLogErr|SeedNotFound|ConversionErr)"`.
 5. Assign an owner and open a tracking issue within 4 hours.
 
@@ -118,20 +110,18 @@ Until the duration histogram is available, this KPI cannot be derived from `Reco
 3. Evaluate whether to temporarily suspend new provisioning by coordinating with KEB team.
 4. Prepare a post-incident review within 48 hours of resolution.
 
----
-
-### KPI-2 — Failed Runtime Count
+### KPI-2 - Failed Runtime Count
 
 **Definition:** The number of Runtime CRs currently in `status.state = Failed` (i.e., non-recoverable error, no automatic retry).
 
-**Why this KPI:** Every Runtime in `Failed` state represents a cluster that a customer cannot use and that requires explicit human intervention to recover. Unlike a transient error (which self-heals), `Failed` is a terminal state — it does not decrease on its own. A non-zero count is always an actionable signal.
+**Why this KPI:** Every Runtime in `Failed` state represents a cluster that a customer cannot use and that requires explicit human intervention to recover. Unlike a transient error (which self-heals), `Failed` is a terminal state - it does not decrease on its own. A non-zero count is always an actionable signal.
 
 **How to measure:**
 ```promql
 sum(infrastructure_manager_im_runtime_state{state="Failed"})
 ```
 
-This is the "Cumulative Failed Runtimes" panel in the Plutono dashboard (note: despite the panel name, this shows the *current* count, not a cumulative total — see [reconciliation-observability.md §9.7](./reconciliation-observability.md)).
+This is the "Cumulative Failed Runtimes" panel in the Plutono dashboard (note: despite the panel name, this shows the *current* count, not a cumulative total - see [reconciliation-observability.md §9.7](./reconciliation-observability.md)).
 
 **Thresholds:**
 
@@ -156,13 +146,11 @@ This is the "Cumulative Failed Runtimes" panel in the Plutono dashboard (note: d
 2. Determine if failures share a common reason (systemic) or are isolated.
 3. If systemic (`SeedNotFound` in a specific region, or all `AuditLogErr`), escalate to the responsible sub-team and block new provisioning in that region/configuration via KEB until resolved.
 
----
-
-### KPI-3 — Unrecoverable FSM Stop Rate
+### KPI-3 - Unrecoverable FSM Stop Rate
 
 **Definition:** The per-second rate of `unexpected_stops_total` counter increments, measured over a 5-minute sliding window.
 
-**Why this KPI:** `unexpected_stops_total` is incremented on instrumented FSM stop and error paths. Note that not every increment represents a permanent, non-retriable failure — some retrying error paths (such as a namespace creation failure followed by a requeue) also increment this counter. Nevertheless, a sustained increasing rate is the earliest systemic signal that something is wrong at the controller level — before it shows up as individual failed Runtimes. This KPI is the primary early-warning indicator; correlate with KPI-2 to distinguish permanent failures from elevated transient retries.
+**Why this KPI:** `unexpected_stops_total` is incremented on instrumented FSM stop and error paths. Note that not every increment represents a permanent, non-retriable failure - some retrying error paths (such as a namespace creation failure followed by a requeue) also increment this counter. Nevertheless, a sustained increasing rate is the earliest systemic signal that something is wrong at the controller level - before it shows up as individual failed Runtimes. This KPI is the primary early-warning indicator; correlate with KPI-2 to distinguish permanent failures from elevated transient retries.
 
 **How to measure:**
 ```promql
@@ -190,9 +178,7 @@ This is the "Unexpected Runtime processing stops" panel in the Plutono dashboard
 2. Check if a recent deployment introduced a regression.
 3. Evaluate rollback of the last KIM deployment.
 
----
-
-### KPI-4 — Controller Reconcile Error Rate
+### KPI-4 - Controller Reconcile Error Rate
 
 **Definition:** The per-second rate of reconciliation loops (across all controllers) that returned an error, causing a requeue.
 
@@ -216,7 +202,7 @@ sum by (controller) (
 
 **Actions when Warning threshold is breached:**
 1. Identify which controller (`runtime` or `gardenercluster`) has elevated error rate.
-2. Check `rest_client_requests_total` grouped by HTTP code — rising 4xx/5xx rates indicate API connectivity issues.
+2. Check `rest_client_requests_total` grouped by HTTP code - rising 4xx/5xx rates indicate API connectivity issues.
 3. Check Gardener API availability from within the KCP cluster.
 4. Review rate limiter settings: `--gardener-ratelimiter-qps` and `--gardener-ratelimiter-burst`.
 
@@ -225,9 +211,7 @@ sum by (controller) (
 2. If Gardener API is unreachable, coordinate with the Gardener team.
 3. If the error rate is on the `gardenercluster` controller only, check whether kubeconfig rotation is being blocked by a specific API permission issue.
 
----
-
-### KPI-5 — Gardener API Error Rate
+### KPI-5 - Gardener API Error Rate
 
 **Definition:** The rate of 4xx and 5xx HTTP responses received by KIM from the Gardener API server, as a percentage of total outbound requests to Gardener.
 
@@ -262,22 +246,20 @@ rate(rest_client_requests_total{job="infrastructure-manager-metrics", host=~".*g
 
 **Actions when Warning threshold is breached (5xx dominant):**
 1. Check Gardener cluster health via the Gardener dashboard or SRE contacts.
-2. Review `--gardener-request-timeout` — if Gardener is slow, consider increasing it temporarily.
+2. Review `--gardener-request-timeout` - if Gardener is slow, consider increasing it temporarily.
 3. The KIM rate limiter (`--gardener-ratelimiter-qps`) will back off automatically; no immediate action needed unless the rate persists.
 
 **Actions when Critical threshold is breached:**
 1. Trigger P1 incident and contact the Gardener team.
 2. If Gardener is confirmed unavailable, suspend new provisioning requests in coordination with KEB.
 
----
-
 ## Performance KPIs
 
-### KPI-6 — Time to Ready (Provisioning Duration)
+### KPI-6 - Time to Ready (Provisioning Duration)
 
-**Definition:** The p50 and p95 end-to-end provisioning duration — the time from when a Runtime CR first enters `Pending` state to when it reaches `Ready` state.
+**Definition:** The p50 and p95 end-to-end provisioning duration - the time from when a Runtime CR first enters `Pending` state to when it reaches `Ready` state.
 
-**Why this KPI:** Cluster provisioning involves multiple sequential steps across KIM, Gardener, and the Kyma runtime. Slow provisioning erodes customer experience even when provisioning eventually succeeds. The p95 value captures outliers — long tail provisioning is often a signal of seed resource contention, misconfiguration, or stuck bootstrapper installations.
+**Why this KPI:** Cluster provisioning involves multiple sequential steps across KIM, Gardener, and the Kyma runtime. Slow provisioning erodes customer experience even when provisioning eventually succeeds. The p95 value captures outliers - long tail provisioning is often a signal of seed resource contention, misconfiguration, or stuck bootstrapper installations.
 
 **How to measure:**
 
@@ -310,8 +292,8 @@ Until the metric is available, derive terminal transitions from Kubernetes Event
 | Critical | > 30 min | > 60 min |
 
 **Actions when Warning threshold is breached:**
-1. Check `workqueue_depth{name="runtime"}` — sustained high depth indicates worker saturation; consider increasing `--runtime-ctrl-workers-cnt`.
-2. Check `rate(rest_client_requests_total{code=~"4.."}[5m])` — rising 4xx rates suggest Gardener rate limiting; review `--gardener-ratelimiter-qps`.
+1. Check `workqueue_depth{name="runtime"}` - sustained high depth indicates worker saturation; consider increasing `--runtime-ctrl-workers-cnt`.
+2. Check `rate(rest_client_requests_total{code=~"4.."}[5m])` - rising 4xx rates suggest Gardener rate limiting; review `--gardener-ratelimiter-qps`.
 3. Identify which provider is contributing most to the slowdown via the Runtime CR states table in the Plutono dashboard.
 4. Check Gardener seed status for the affected regions.
 
@@ -321,13 +303,11 @@ Until the metric is available, derive terminal transitions from Kubernetes Event
 3. Identify if the bootstrapper is stalling: check `infrastructure_manager_im_runtime_state` for runtimes with `RuntimeBootstrapperInstallationInProgress` remaining > 30 minutes.
 4. If worker saturation is the cause, update `--runtime-ctrl-workers-cnt` and restart the KIM pods as a temporary mitigation.
 
----
-
-### KPI-7 — Pending Runtime Duration
+### KPI-7 - Pending Runtime Duration
 
 **Definition:** The number of Runtime CRs that have been in `status.state = Pending` for longer than the expected provisioning window (> 40 minutes).
 
-**Why this KPI:** A Runtime stuck in `Pending` for an abnormally long time is either waiting on a slow Gardener operation or has encountered a state from which it cannot progress but has not yet entered `Failed`. This is the "silent failure" scenario — KIM is not reporting an error, but the customer's cluster is not ready. This KPI catches these cases proactively.
+**Why this KPI:** A Runtime stuck in `Pending` for an abnormally long time is either waiting on a slow Gardener operation or has encountered a state from which it cannot progress but has not yet entered `Failed`. This is the "silent failure" scenario - KIM is not reporting an error, but the customer's cluster is not ready. This KPI catches these cases proactively.
 
 **How to measure:**
 
@@ -361,11 +341,9 @@ Until then: alert on Runtimes in `Pending` state combined with absence of recent
 2. Follow the investigation steps above.
 3. If Gardener has no information about the Shoot or the Shoot is in `Error` state, consider deleting the Runtime CR and re-provisioning (coordinate with KEB team).
 
----
-
 ## Security KPIs
 
-### KPI-8 — Kubeconfig Rotation Success Rate
+### KPI-8 - Kubeconfig Rotation Success Rate
 
 **Definition:** The percentage of kubeconfigs that are successfully rotated before their expiry deadline, measured as the proportion of kubeconfigs that never reach an expiration state.
 
@@ -397,7 +375,7 @@ sum(infrastructure_manager_im_gardener_clusters_state) by (state)
 | Critical | ≥ 1 kubeconfig expired (`expiration < time()`) | Security violation; immediate action |
 
 **Actions when Warning threshold is breached:**
-1. Identify the affected runtimes: `infrastructure_manager_im_kubeconfig_expiration < (time() + 7200)` — note the `runtimeId` and `shoot` labels.
+1. Identify the affected runtimes: `infrastructure_manager_im_kubeconfig_expiration < (time() + 7200)` - note the `runtimeId` and `shoot` labels.
 2. Check the GardenerCluster CR for the affected runtime: `kubectl describe gardenercluster <name> -n kcp-system`.
 3. Check KIM logs for GardenerCluster controller errors: filter by shoot name.
 4. Check whether the GardenerCluster controller workers are saturated: `workqueue_depth{name="gardenercluster"}`.
@@ -408,11 +386,9 @@ sum(infrastructure_manager_im_gardener_clusters_state) by (state)
 2. Manually trigger kubeconfig rotation by adding the `operator.kyma-project.io/force-kubeconfig-rotation: "true"` annotation to the affected GardenerCluster CR. This uses the controller's normal reconciliation path to fetch and publish the replacement, avoiding credential gaps that could occur from deleting the Secret directly.
 3. Conduct a post-incident review to understand why the rotation window was missed.
 
----
-
 ## Scalability KPIs
 
-### KPI-9 — Work Queue Depth
+### KPI-9 - Work Queue Depth
 
 **Definition:** The number of items waiting in the reconciliation work queue for the `runtime` and `gardenercluster` controllers at any given moment.
 
@@ -440,7 +416,7 @@ rate(workqueue_queue_duration_seconds_sum{name="runtime"}[5m])
 
 **Actions when Warning threshold is breached:**
 1. Monitor whether the queue is draining (transient burst) or growing (sustained saturation).
-2. Check `controller_runtime_max_concurrent_reconciles` — verify worker count matches expectations.
+2. Check `controller_runtime_max_concurrent_reconciles` - verify worker count matches expectations.
 3. Check CPU and memory usage of KIM pods. If resource-constrained, adjust Pod resource limits.
 4. Check whether a specific provider or region is contributing a disproportionate number of items (burst provisioning event).
 
@@ -449,11 +425,9 @@ rate(workqueue_queue_duration_seconds_sum{name="runtime"}[5m])
 2. Increase `--runtime-ctrl-workers-cnt` and restart KIM pods.
 3. If a batch provisioning event is the cause, coordinate with KEB to stagger requests.
 
----
-
 ## Availability KPIs
 
-### KPI-10 — KIM Pod Availability
+### KPI-10 - KIM Pod Availability
 
 **Definition:** The percentage of the rolling 24-hour window during which at least one KIM Pod passes its readiness probe.
 
@@ -486,7 +460,7 @@ The recording rule `kim_any_pod_ready` should evaluate `max(kube_pod_status_read
 **Actions when Warning threshold is breached:**
 1. Check pod status: `kubectl get pods -n kcp-system -l control-plane=infrastructure-manager`.
 2. Check pod logs for crash reasons: `kubectl logs -n kcp-system <pod-name> --previous`.
-3. Check whether a rolling update is in progress — expected disruption is acceptable.
+3. Check whether a rolling update is in progress - expected disruption is acceptable.
 4. Verify liveness probe endpoint `:8081/healthz` responds.
 
 **Actions when Critical threshold is breached:**
@@ -496,15 +470,13 @@ The recording rule `kim_any_pod_ready` should evaluate `max(kube_pod_status_read
 4. If the pod cannot start, roll back to the last known-good image.
 5. Notify all dependent teams (KEB, SRE) that provisioning is suspended until recovery.
 
----
-
 ## Code Quality & Maintenance KPIs
 
-### KPI-11 — Test Coverage
+### KPI-11 - Test Coverage
 
 **Definition:** Percentage of KIM Go code (excluding generated files and test files themselves) covered by unit and integration tests.
 
-**Why this KPI:** KIM's FSM-based reconciler has complex branching across provisioning, patching, deletion, and error-recovery paths. Low coverage in these areas means regressions ship silently. This KPI tracks progress in closing test gaps — particularly in error recovery, deletion paths, and FSM state transitions — and maintains the discipline needed to keep the codebase maintainable long-term.
+**Why this KPI:** KIM's FSM-based reconciler has complex branching across provisioning, patching, deletion, and error-recovery paths. Low coverage in these areas means regressions ship silently. This KPI tracks progress in closing test gaps - particularly in error recovery, deletion paths, and FSM state transitions - and maintains the discipline needed to keep the codebase maintainable long-term.
 
 **How to measure:**
 
@@ -525,18 +497,16 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 | Critical | < 70% | Coverage too low; freeze new features until restored |
 
 **Actions when Warning threshold is breached:**
-1. Review recent PRs that reduced coverage — identify which paths are untested.
+1. Review recent PRs that reduced coverage - identify which paths are untested.
 2. Prioritise covering error paths: FSM permanent failure transitions, deletion/finalizer cleanup, Gardener API error handling.
 3. Add missing tests before merging the next feature PR.
 
 **Actions when Critical threshold is breached:**
 1. Freeze new feature work until coverage is restored above 70%.
 2. Identify and resolve the largest uncovered blocks as explicit sprint tasks.
-3. Treat as a quality incident — assign an owner and due date.
+3. Treat as a quality incident - assign an owner and due date.
 
----
-
-### KPI-12 — Critical Open Bug Age
+### KPI-12 - Critical Open Bug Age
 
 **Definition:** Number of days a bug labelled `priority/critical` or `priority/high` remains open in GitHub Issues without a fix merged.
 
@@ -563,14 +533,12 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 
 **Actions when Critical threshold is breached:**
 1. Escalate to team lead.
-2. Re-evaluate whether the priority label is accurate — if truly critical, it displaces current sprint work.
+2. Re-evaluate whether the priority label is accurate - if truly critical, it displaces current sprint work.
 3. If the blocker is external (Gardener, KEB, infrastructure), escalate to the owning team with a documented reproduction case.
 
----
+### KPI-13 - Mean Time to Recovery (MTTR)
 
-### KPI-13 — Mean Time to Recovery (MTTR)
-
-**Definition:** Average time from the point an incident is declared (or a critical alert fires) to the point the affected KPI returns within its normal threshold — measured as a rolling 90-day average.
+**Definition:** Average time from the point an incident is declared (or a critical alert fires) to the point the affected KPI returns within its normal threshold - measured as a rolling 90-day average.
 
 **Why this KPI:** MTTR is the most direct measure of the team's ability to respond to production issues. A high MTTR amplifies customer impact for every incident. It also drives investment decisions: if MTTR is consistently high, the team needs better runbooks, improved alerting context, or more automated recovery paths.
 
@@ -589,7 +557,7 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 | Critical | > 8 h (90-day average) or single incident > 24 h | Systemic gap; retrospective required |
 
 **Actions when Warning threshold is breached:**
-1. Review the last three incidents: which step consumed the most time — detection, diagnosis, or remediation?
+1. Review the last three incidents: which step consumed the most time - detection, diagnosis, or remediation?
 2. If diagnosis was slow: invest in better dashboards, richer alerting context, or updated runbooks.
 3. If remediation was slow: identify which manual steps could be automated or pre-approved for the on-call engineer.
 
@@ -598,18 +566,16 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 2. Identify systemic gaps: missing runbook, insufficient alerting, unclear on-call responsibility, or external dependency delays.
 3. Create follow-up tasks with owners and due dates and track them to completion.
 
----
-
 ## Review Process and Stakeholder Alignment
 
 ### Regular KPI Review
 
 The team conducts a **quarterly KPI review** covering:
 
-1. **Status review** — traffic-light status for all KPIs against their targets.
-2. **Trend analysis** — which KPIs are improving, stable, or degrading over time?
-3. **Action item follow-up** — were action items from the previous quarter completed?
-4. **Stakeholder session** — Varban and Artur are invited to the quarterly review to:
+1. **Status review** - traffic-light status for all KPIs against their targets.
+2. **Trend analysis** - which KPIs are improving, stable, or degrading over time?
+3. **Action item follow-up** - were action items from the previous quarter completed?
+4. **Stakeholder session** - Varban and Artur are invited to the quarterly review to:
    - Validate that the KPIs still reflect business objectives and management expectations.
    - Raise new requirements or adjust thresholds based on customer feedback.
    - Review open incidents and their resolution quality.
@@ -654,9 +620,7 @@ The KPIs defined here support continuous improvement by:
 
 KPI thresholds marked as "Target" represent the agreed operating standard. Breaching a "Warning" threshold does not require escalation to management unless the condition persists beyond the stated action window. Breaching a "Critical" threshold triggers the standard incident process; stakeholder communication is handled by the on-call engineer on a case-by-case basis.
 
----
-
-## Missing Metrics — Implementation Priority
+## Missing Metrics - Implementation Priority
 
 Several KPIs above reference metrics that do not yet exist. Their implementation is tracked in [reconciliation-observability.md §9](./reconciliation-observability.md).
 
@@ -668,8 +632,6 @@ Several KPIs above reference metrics that do not yet exist. Their implementation
 | `reason` label on `infrastructure_manager_im_runtime_state` | KPI-2, KPI-3 | Low |
 
 Until these metrics are implemented, the affected KPIs are measured via log analysis or approximated using available signals as described in each KPI section.
-
----
 
 ## References
 
