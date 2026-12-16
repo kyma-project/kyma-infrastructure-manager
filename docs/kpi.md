@@ -358,7 +358,7 @@ Until then: alert on Runtimes in `Pending` state combined with absence of recent
 
 **Actions when Critical threshold is breached:**
 1. Trigger P2 incident.
-2. Follow the investigation steps above.
+2. Follow the investigation steps listed for the Warning threshold.
 3. If Gardener has no information about the Shoot or the Shoot is in `Error` state, consider deleting the Runtime CR and re-provisioning (coordinate with KEB team).
 
 ---
@@ -382,7 +382,7 @@ count(infrastructure_manager_im_kubeconfig_expiration < (time() + 7200))
 count(infrastructure_manager_im_kubeconfig_expiration < time())
 ```
 
-Rotation health is also visible via `infrastructure_manager_im_gardener_clusters_state`:
+Rotation health is also visible using `infrastructure_manager_im_gardener_clusters_state`:
 ```promql
 # GardenerClusters not in a healthy state
 sum(infrastructure_manager_im_gardener_clusters_state) by (state)
@@ -441,12 +441,12 @@ rate(workqueue_queue_duration_seconds_sum{name="runtime"}[5m])
 **Actions when Warning threshold is breached:**
 1. Monitor whether the queue is draining (transient burst) or growing (sustained saturation).
 2. Check `controller_runtime_max_concurrent_reconciles` — verify worker count matches expectations.
-3. Check CPU and memory usage of KIM pods. If resource-constrained, adjust Pod resource limits.
+3. Check CPU and memory usage of KIM Pods. If resource-constrained, adjust Pod resource limits.
 4. Check whether a specific provider or region is contributing a disproportionate number of items (burst provisioning event).
 
 **Actions when Critical threshold is breached:**
 1. Trigger P2 incident if the queue does not drain within 30 minutes of mitigation.
-2. Increase `--runtime-ctrl-workers-cnt` and restart KIM pods.
+2. Increase `--runtime-ctrl-workers-cnt` and restart KIM Pods.
 3. If a batch provisioning event is the cause, coordinate with KEB to stagger requests.
 
 ---
@@ -457,11 +457,11 @@ rate(workqueue_queue_duration_seconds_sum{name="runtime"}[5m])
 
 **Definition:** The percentage of the rolling 24-hour window during which at least one KIM Pod passes its readiness probe.
 
-**Why this KPI:** KIM is a single-point-of-automation for all Kyma cluster provisioning and kubeconfig rotation. If all KIM pods are unavailable, no new clusters can be provisioned, no kubeconfigs are rotated (introducing a security risk over time), and no cluster updates are applied. Pod availability is the foundation on which all other KPIs depend.
+**Why this KPI:** KIM is a single-point-of-automation for all Kyma cluster provisioning and kubeconfig rotation. If all KIM Pods are unavailable, no new clusters can be provisioned, no kubeconfigs are rotated (introducing a security risk over time), and no cluster updates are applied. Pod availability is the foundation on which all other KPIs depend.
 
 **How to measure:**
 
-Compute availability from a recording rule that tracks whether any KIM pod is ready:
+Compute availability from a recording rule that tracks whether any KIM Pod is ready:
 ```promql
 # Rolling 24-hour availability (requires a recording rule: kim_any_pod_ready)
 avg_over_time(kim_any_pod_ready[24h:]) * 100
@@ -479,21 +479,21 @@ The recording rule `kim_any_pod_ready` should evaluate `max(kube_pod_status_read
 
 | Level | Condition | Meaning |
 |-------|-----------|---------|
-| Target | ≥ 1 pod ready at all times | Full availability |
-| Warning | Brief gap < 5 min (e.g., rolling update) | Expected; monitor |
-| Critical | No ready pod for > 5 min | Full outage; immediate action |
+| Target | ≥ 1 Pod ready at all times | Full availability |
+| Warning | Brief gap < 5 min (for example, rolling update) | Expected; monitor |
+| Critical | No ready Pod for > 5 min | Full outage; immediate action |
 
 **Actions when Warning threshold is breached:**
-1. Check pod status: `kubectl get pods -n kcp-system -l control-plane=infrastructure-manager`.
-2. Check pod logs for crash reasons: `kubectl logs -n kcp-system <pod-name> --previous`.
+1. Check Pod status: `kubectl get pods -n kcp-system -l control-plane=infrastructure-manager`.
+2. Check Pod logs for crash reasons: `kubectl logs -n kcp-system <pod-name> --previous`.
 3. Check whether a rolling update is in progress — expected disruption is acceptable.
 4. Verify liveness probe endpoint `:8081/healthz` responds.
 
 **Actions when Critical threshold is breached:**
 1. Trigger P1 incident immediately.
-2. Check node health for the nodes hosting KIM pods.
+2. Check node health for the nodes hosting KIM Pods.
 3. Check for OOMKill events: `kubectl describe pod -n kcp-system <pod-name>`.
-4. If the pod cannot start, roll back to the last known-good image.
+4. If the Pod cannot start, roll back to the last known-good image.
 5. Notify all dependent teams (KEB, SRE) that provisioning is suspended until recovery.
 
 ---
