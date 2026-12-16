@@ -2,7 +2,6 @@
 
 This document describes how the Kyma Infrastructure Manager (KIM) reconciliation process is observable, what exception-reporting mechanisms exist, and what improvements are recommended to better support operators and Level 3 support.
 
----
 
 ## Reconciliation Process Overview
 
@@ -61,7 +60,6 @@ sFnTakeSnapshot → sFnInitialize (detects deletionTimestamp)
 | General Gardener API retry | 15 s |
 | After status write (cache propagation guard) | 1 s |
 
----
 
 ## Exception Reporting - What Is Already in Place
 
@@ -211,7 +209,6 @@ Counts FSM runs that ended with a permanent (non-retriable) error. Incremented w
 
 **Use case:** This is the primary metric for tracking unrecoverable provisioning failures. An increasing rate indicates a systemic problem.
 
----
 
 ## Structured Logging
 
@@ -263,7 +260,6 @@ Selected FSM state functions add further per-message contextual fields, includin
 | `Shoot creation failed, no matching seeds` | Info | No seed available for requested region; permanent failure |
 | `Reconciliation is suspended` | Info | Suspension annotation present; manual action required |
 
----
 
 ## Investigate a Failed Runtime
 
@@ -319,7 +315,6 @@ Selected FSM state functions add further per-message contextual fields, includin
    kubectl describe gardenercluster <name> -n kcp-system
    ```
 
----
 
 ## Permanent versus Transient Errors
 
@@ -352,7 +347,6 @@ The following states resolve automatically unless there is a persistent external
 | Kubeconfig not yet issued | 10 s |
 | ClusterRoleBindings API unavailable | 10 s |
 
----
 
 ## Audit Log Error Path
 
@@ -366,7 +360,6 @@ Audit logging has special behavior controlled by the `-audit-log-mandatory` flag
 For dedicated audit log (`-dedicated-audit-logging-enabled`):
 - If no `AuditLog` CR is available for the region, provisioning fails permanently with `CustomAuditLogErr`.
 
----
 
 ## Reconciliation Suspension
 
@@ -378,7 +371,6 @@ operator.kyma-project.io/suspend-patch-reconciliation: "true"
 
 While this annotation is present, KIM skips the Shoot patching step (the `shouldPatchShoot` check returns false) and logs `Reconciliation is suspended`. Other reconciliation steps - such as status updates and kubeconfig rotation - continue to run normally. Remove the annotation to resume Shoot patching.
 
----
 
 ## Plutono or Grafana Dashboard
 
@@ -449,7 +441,6 @@ The dashboard covers the most important signals but has the following gaps relev
 - **No alert thresholds defined in the dashboard.** The `unexpected_stops` panel has no alert rule attached. Operators rely on manual inspection.
 - **`message` label content in the Runtime CR states table.** The table shows the free-text `message` field from the last status condition. This is human-readable but hard to filter or group in the dashboard. Adding a `reason` column would allow grouping by error category.
 
----
 
 ## Gaps and Recommended Improvements
 
@@ -553,7 +544,6 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 **Recommendation:** Emit structured log events at `Info` level with a `conditionTransition` field for each condition change. This gives log aggregation tools a complete timeline without adding noise to the CR.
 
----
 
 ## Summary - Current Coverage versus Requirements
 
@@ -568,7 +558,6 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 | Dashboard: failure breakdown by reason | Missing — `unexpected_stops_total` has no labels | §9.2: Add labeled error counter |
 | Operator runbook | Missing | §9.6: Create runbook directory |
 
----
 
 ## References
 
