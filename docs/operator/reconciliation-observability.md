@@ -67,7 +67,7 @@ sFnTakeSnapshot → sFnInitialize (detects deletionTimestamp)
 
 ### 2.1 Runtime CR Status (`status.state`)
 
-The coarse-grained lifecycle state. Visible via `kubectl get runtime`.
+The following table lists the coarse-grained lifecycle states, visible using `kubectl get runtime`.
 
 | Value | Meaning |
 |-------|---------|
