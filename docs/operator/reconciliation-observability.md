@@ -6,11 +6,11 @@ This document describes how the Kyma Infrastructure Manager (KIM) reconciliation
 
 ## 1. Reconciliation Process Overview
 
-KIM manages the full lifecycle of Kyma cluster infrastructure (provisioning, updates, deletion) through a **Finite State Machine (FSM)**. Every change to a `Runtime` CR triggers a reconciliation run that steps through states sequentially until the cluster reaches a stable condition or a terminal error occurs.
+KIM manages the full lifecycle of Kyma cluster infrastructure (provisioning, updates, deletion) through a **Finite State Machine (FSM)**. Every change to a Runtime custom resource (CR) triggers a reconciliation run that steps through states sequentially until the cluster reaches a stable condition or a terminal error occurs.
 
 ### 1.1 FSM State Sequence
 
-#### Provisioning (new cluster)
+#### Provisioning (New Cluster)
 
 ```
 sFnTakeSnapshot
@@ -31,7 +31,7 @@ sFnTakeSnapshot
                                                                                       └─► sFnEmitEvent
 ```
 
-#### Update (existing cluster)
+#### Update (Existing Cluster)
 
 ```
 sFnTakeSnapshot → sFnInitialize → sFnSelectShootProcessing
@@ -63,7 +63,7 @@ sFnTakeSnapshot → sFnInitialize (detects deletionTimestamp)
 
 ---
 
-## 2. Exception Reporting — What Is Already in Place
+## 2. Exception Reporting - What Is Already in Place
 
 ### 2.1 Runtime CR Status (`status.state`)
 
@@ -78,18 +78,18 @@ The following table lists the coarse-grained lifecycle states, visible using `ku
 
 ### 2.2 Runtime CR Status Conditions (`status.conditions`)
 
-Fine-grained, per-step result. Each condition has `Type`, `Status` (`True`/`False`/`Unknown`), `Reason`, and `Message`.
+The following table lists the fine-grained, per-step results. Each condition has `Type`, `Status` (`True`/`False`/`Unknown`), `Reason`, and `Message`.
 
-Visible via `kubectl describe runtime <name>`.
+Visible using `kubectl describe runtime <name>`.
 
 | Condition Type | Set during |
 |----------------|-----------|
-| `Provisioned` | Shoot creation / reconciliation |
-| `KubeconfigReady` | GardenerCluster CR / kubeconfig issuance |
+| `Provisioned` | Shoot creation or reconciliation |
+| `KubeconfigReady` | GardenerCluster CR or kubeconfig issuance |
 | `OidcAndConfigMapConfigured` | OIDC and ConfigMap application on the Kyma cluster |
 | `KymaSystemNSCreated` | `kyma-system` namespace creation |
 | `Configured` | ClusterRoleBinding configuration |
-| `Deprovisioned` | Shoot / GardenerCluster deletion |
+| `Deprovisioned` | Shoot or GardenerCluster deletion |
 | `RegistryCacheConfigured` | Registry cache extension |
 | `RuntimeBootstrapperReady` | Runtime Bootstrapper installation |
 | `CustomAuditLogConfigured` | Dedicated audit log setup |
@@ -105,30 +105,30 @@ All condition reason strings, grouped by outcome. The `Category` column indicate
 | `Pending` | `Provisioned` | In-progress |
 | `ShootCreationCompleted` | `Provisioned` | Success |
 | `ConfigurationCompleted` | `Configured` | Success |
-| `GardenerErr` | `Provisioned` | Error — Transient / Permanent |
-| `ConversionErr` | `Provisioned` | Error — Permanent |
-| `CreationErr` | `Provisioned` | Error — Permanent |
-| `ProcessingErr` | `Provisioned` | Error — Transient |
-| `SeedNotFound` | `Provisioned` | Error — Permanent |
-| `AuditLogErr` | `Provisioned` | Error — Permanent (if audit log mandatory) |
+| `GardenerErr` | `Provisioned` | Error - Transient or Permanent |
+| `ConversionErr` | `Provisioned` | Error - Permanent |
+| `CreationErr` | `Provisioned` | Error - Permanent |
+| `ProcessingErr` | `Provisioned` | Error - Transient |
+| `SeedNotFound` | `Provisioned` | Error - Permanent |
+| `AuditLogErr` | `Provisioned` | Error - Permanent (if audit log mandatory) |
 | `Initialised` | `Provisioned` | In-progress |
 | `GardenerClusterCRCreated` | `KubeconfigReady` | In-progress |
 | `GardenerClusterCRReady` | `KubeconfigReady` | Success |
-| `KubernetesErr` | `KubeconfigReady` | Error — Transient |
+| `KubernetesErr` | `KubeconfigReady` | Error - Transient |
 | `OidcAndConfigMapsConfigured` | `OidcAndConfigMapConfigured` | Success |
-| `OidcConfigurationErr` | `OidcAndConfigMapConfigured` | Error — Permanent |
-| `ConfigMapErr` | `OidcAndConfigMapConfigured` | Error — Permanent |
+| `OidcConfigurationErr` | `OidcAndConfigMapConfigured` | Error - Permanent |
+| `ConfigMapErr` | `OidcAndConfigMapConfigured` | Error - Permanent |
 | `KymaSystemNSReady` | `KymaSystemNSCreated` | Success |
-| `KymaSystemNSError` | `KymaSystemNSCreated` | Error — Transient |
+| `KymaSystemNSError` | `KymaSystemNSCreated` | Error - Transient |
 | `AdministratorsConfigured` | `Configured` | Success |
-| `ConfigurationError` | `Configured` | Error — Transient |
+| `ConfigurationError` | `Configured` | Error - Transient |
 | `GardenerClusterCRDeleted` | `Deprovisioned` | Success |
 | `GardenerShootDeleted` | `Deprovisioned` | Success |
 | `StructuredConfigDeleted` | `Deprovisioned` | Success |
 | `RegistryCacheConfigured` | `RegistryCacheConfigured` | Success |
-| `RegistryCacheError` | `RegistryCacheConfigured` | Error — Transient |
-| `RegistryCacheGardenClusterConfigurationFailed` | `RegistryCacheConfigured` | Error — Transient |
-| `RegistryCacheGardenClusterCleanupFailed` | `RegistryCacheConfigured` | Error — Transient |
+| `RegistryCacheError` | `RegistryCacheConfigured` | Error - Transient |
+| `RegistryCacheGardenClusterConfigurationFailed` | `RegistryCacheConfigured` | Error - Transient |
+| `RegistryCacheGardenClusterCleanupFailed` | `RegistryCacheConfigured` | Error - Transient |
 | `RuntimeBootstrapperConfigured` | `RuntimeBootstrapperReady` | Success |
 | `RuntimeBootstrapperInstallationInProgress` | `RuntimeBootstrapperReady` | In-progress |
 | `RuntimeBootstrapperInstallationFailed` | `RuntimeBootstrapperReady` | Error — Transient |
