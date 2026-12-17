@@ -4,25 +4,11 @@ This document defines the Key Performance Indicators (KPIs) for Kyma Infrastruct
 
 ## Purpose and Principles
 
-These KPIs serve the following purposes:
+These KPIs track KIM's technical performance, reliability, scalability, and product health using observable production signals. They establish a shared understanding across the KIM team, stakeholders (Varban, Artur), and dependent teams (KEB, SRE, L3 support), and define concrete action plans for threshold breaches — not just thresholds.
 
-- Reflect technical performance, reliability, scalability, and product health in a way that maps directly to observable signals in production.
-- Provide a shared understanding across the KIM team, stakeholders (Varban, Artur), and dependent teams (Kyma Environment Broker (KEB), SRE, L3 support) so that every person interprets a KPI the same way.
-- Define operational action plans - not just thresholds, but concrete steps owners must take when a KPI is breached.
-- Support continuous improvement and proactive issue identification by making degradation visible before it becomes a user-facing incident.
+**Only KPIs fully under KIM's own control are included.** KPIs influenced by external systems (Gardener, third-party services) or other teams are excluded to keep accountability unambiguous. Where external factors affect KIM's health, they are captured in the action plans of the relevant KPIs.
 
-KPIs are reviewed quarterly and updated whenever architectural changes affect what is measurable or what matters to the business.
-
-### Scope and Control
-
-**Only KPIs that are fully under KIM's own control are included in this document.** A KPI is considered fully under KIM's control when:
-
-- Its value is determined exclusively by KIM's behaviour, code, and configuration.
-- It cannot be meaningfully influenced by external systems (such as Gardener API behaviour, third-party services), by external teams (such as label assignments in an issue tracker), or by organizational processes outside the KIM team's direct responsibility.
-
-KPIs that reflect the behaviour of external dependencies or rely on data owned by other teams are intentionally excluded. Including such KPIs would create ambiguity about accountability and could cause the team to report against targets they cannot influence. Where KIM's health is affected by external factors, those are captured as context in the action plans of the relevant internal KPIs.
-
-KPIs are reviewed quarterly and updated whenever architectural changes affect what is measurable or what matters to the business.
+KPIs are reviewed quarterly and updated whenever architectural changes affect what is measurable or relevant.
 
 ## KPI Overview
 
