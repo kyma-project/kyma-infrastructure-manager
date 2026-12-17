@@ -144,7 +144,7 @@ func TestApplyMachineControllerManagerConfig(t *testing.T) {
 			defaultEvictRetries: "",
 			expectedSettings: []*gardener.MachineControllerManagerSettings{
 				{
-					MaxEvictRetries:     ptr.To(int32(2)),
+					MaxEvictRetries:     ptr.To(int32(45)),
 					MachineDrainTimeout: &v1.Duration{Duration: 15 * time.Minute},
 				},
 			},
