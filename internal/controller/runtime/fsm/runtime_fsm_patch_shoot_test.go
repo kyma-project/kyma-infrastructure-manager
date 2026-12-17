@@ -12,9 +12,14 @@ import (
 	fsm_testing "github.com/kyma-project/infrastructure-manager/internal/controller/runtime/fsm/testing"
 	"github.com/kyma-project/infrastructure-manager/pkg/auditlog"
 	auditlogmocks "github.com/kyma-project/infrastructure-manager/pkg/auditlog/mocks"
+	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/auditlogs"
+	"github.com/kyma-project/infrastructure-manager/pkg/gardener/shoot/extender/extensions"
 	registrycachev1beta1 "github.com/kyma-project/registry-cache/api/v1beta1"
 	"github.com/pkg/errors"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	core_v1 "k8s.io/api/core/v1"
 	k8s_errors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +28,7 @@ import (
 	util "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	//nolint:revive
 	. "github.com/onsi/gomega" //nolint:revive
@@ -987,4 +993,265 @@ func findCondition(conditions []metav1.Condition, conditionType imv1.RuntimeCond
 		}
 	}
 	return nil
+}
+
+func TestFalcoManagedByGardener(t *testing.T) {
+	t.Run("returns false for nil shoot", func(t *testing.T) {
+		assert.False(t, falcoManagedByGardener(nil))
+	})
+
+	t.Run("returns false when shoot has no extensions", func(t *testing.T) {
+		shoot := &gardener.Shoot{}
+		assert.False(t, falcoManagedByGardener(shoot))
+	})
+
+	t.Run("returns false when shoot has extensions but not Falco", func(t *testing.T) {
+		shoot := &gardener.Shoot{
+			Spec: gardener.ShootSpec{
+				Extensions: []gardener.Extension{
+					{Type: "some-other-extension"},
+				},
+			},
+		}
+		assert.False(t, falcoManagedByGardener(shoot))
+	})
+
+	t.Run("returns true when shoot has the Falco extension", func(t *testing.T) {
+		shoot := &gardener.Shoot{
+			Spec: gardener.ShootSpec{
+				Extensions: []gardener.Extension{
+					{Type: "some-other-extension"},
+					{Type: extensions.FalcoExtensionType},
+				},
+			},
+		}
+		assert.True(t, falcoManagedByGardener(shoot))
+	})
+}
+
+func TestIsFalcoInstalledByCustomer(t *testing.T) {
+	testScheme := api.NewScheme()
+	util.Must(imv1.AddToScheme(testScheme))
+	util.Must(gardener.AddToScheme(testScheme))
+	util.Must(core_v1.AddToScheme(testScheme))
+	util.Must(appsv1.AddToScheme(testScheme))
+
+	inputRuntime := makeInputRuntimeWithAnnotation(map[string]string{})
+
+	t.Run("returns false when RuntimeClientGetter fails", func(t *testing.T) {
+		RegisterTestingT(t)
+		ctx := context.Background()
+		clientErr := fmt.Errorf("kubeconfig secret not found")
+
+		f := must(newFakeFSM,
+			withMockedMetrics(),
+			withShootNamespace("garden-"),
+			withTestFinalizer,
+			withFailedRuntimeK8sClient(clientErr, testScheme, inputRuntime),
+			withFakeEventRecorder(1),
+			withDefaultReconcileDuration(),
+			withAuditLogDataProvider(newMockAuditLogDataProvider(auditlog.AuditLogData{})),
+		)
+
+		state := &systemState{instance: *inputRuntime}
+		result := isFalcoInstalledByCustomer(ctx, f, state)
+		assert.False(t, result)
+	})
+
+	t.Run("returns false when no DaemonSets with Falco label exist", func(t *testing.T) {
+		RegisterTestingT(t)
+		ctx := context.Background()
+
+		f := must(newFakeFSM,
+			withMockedMetrics(),
+			withShootNamespace("garden-"),
+			withTestFinalizer,
+			withFakedK8sClient(testScheme, inputRuntime),
+			withFakeEventRecorder(1),
+			withDefaultReconcileDuration(),
+			withAuditLogDataProvider(newMockAuditLogDataProvider(auditlog.AuditLogData{})),
+		)
+
+		state := &systemState{instance: *inputRuntime}
+		result := isFalcoInstalledByCustomer(ctx, f, state)
+		assert.False(t, result)
+	})
+
+	t.Run("returns true when a DaemonSet with app.kubernetes.io/name=falco exists", func(t *testing.T) {
+		RegisterTestingT(t)
+		ctx := context.Background()
+
+		falcoDaemonSet := &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "falco",
+				Namespace: "falco",
+				Labels:    map[string]string{"app.kubernetes.io/name": "falco"},
+			},
+		}
+
+		runtimeScheme := api.NewScheme()
+		util.Must(imv1.AddToScheme(runtimeScheme))
+		util.Must(appsv1.AddToScheme(runtimeScheme))
+
+		runtimeClient := fake.NewClientBuilder().
+			WithScheme(runtimeScheme).
+			WithObjects(falcoDaemonSet).
+			Build()
+
+		mockRuntimeClientGetter := &fsm_mocks.RuntimeClientGetter{}
+		mockRuntimeClientGetter.On("Get", mock.Anything, mock.Anything).Return(runtimeClient, nil)
+
+		f := must(newFakeFSM,
+			withMockedMetrics(),
+			withShootNamespace("garden-"),
+			withTestFinalizer,
+			withFakedK8sClient(testScheme, inputRuntime),
+			withFakeEventRecorder(1),
+			withDefaultReconcileDuration(),
+			withAuditLogDataProvider(newMockAuditLogDataProvider(auditlog.AuditLogData{})),
+		)
+		f.RuntimeClientGetter = mockRuntimeClientGetter
+
+		state := &systemState{instance: *inputRuntime}
+		result := isFalcoInstalledByCustomer(ctx, f, state)
+		assert.True(t, result)
+	})
+
+	t.Run("returns false when a DaemonSet exists but without Falco label", func(t *testing.T) {
+		RegisterTestingT(t)
+		ctx := context.Background()
+
+		otherDaemonSet := &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "some-other-ds",
+				Namespace: "default",
+				Labels:    map[string]string{"app.kubernetes.io/name": "not-falco"},
+			},
+		}
+
+		runtimeScheme := api.NewScheme()
+		util.Must(imv1.AddToScheme(runtimeScheme))
+		util.Must(appsv1.AddToScheme(runtimeScheme))
+
+		runtimeClient := fake.NewClientBuilder().
+			WithScheme(runtimeScheme).
+			WithObjects(otherDaemonSet).
+			Build()
+
+		mockRuntimeClientGetter := &fsm_mocks.RuntimeClientGetter{}
+		mockRuntimeClientGetter.On("Get", mock.Anything, mock.Anything).Return(runtimeClient, nil)
+
+		f := must(newFakeFSM,
+			withMockedMetrics(),
+			withShootNamespace("garden-"),
+			withTestFinalizer,
+			withFakedK8sClient(testScheme, inputRuntime),
+			withFakeEventRecorder(1),
+			withDefaultReconcileDuration(),
+			withAuditLogDataProvider(newMockAuditLogDataProvider(auditlog.AuditLogData{})),
+		)
+		f.RuntimeClientGetter = mockRuntimeClientGetter
+
+		state := &systemState{instance: *inputRuntime}
+		result := isFalcoInstalledByCustomer(ctx, f, state)
+		assert.False(t, result)
+	})
+}
+
+func TestGetPatchOptionsFalco(t *testing.T) {
+	testCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	testScheme := api.NewScheme()
+	util.Must(imv1.AddToScheme(testScheme))
+	util.Must(gardener.AddToScheme(testScheme))
+	util.Must(core_v1.AddToScheme(testScheme))
+	util.Must(appsv1.AddToScheme(testScheme))
+
+	inputRuntime := makeInputRuntimeWithAnnotation(map[string]string{})
+
+	newFSMWithFalco := func(t *testing.T, enabled bool, runtimeClient client.Client) *fsm {
+		RegisterTestingT(t)
+		f := must(newFakeFSM,
+			withMockedMetrics(),
+			withShootNamespace("garden-"),
+			withTestFinalizer,
+			withFakedK8sClient(testScheme, inputRuntime),
+			withFakeEventRecorder(1),
+			withDefaultReconcileDuration(),
+			withFalcoEnabled(enabled),
+			withAuditLogDataProvider(newMockAuditLogDataProvider(auditlog.AuditLogData{})),
+		)
+		if runtimeClient != nil {
+			mockRCG := &fsm_mocks.RuntimeClientGetter{}
+			mockRCG.On("Get", mock.Anything, mock.Anything).Return(runtimeClient, nil)
+			f.RuntimeClientGetter = mockRCG
+		}
+		return f
+	}
+
+	newRuntimeClientWithFalcoDaemonSet := func() client.Client {
+		runtimeScheme := api.NewScheme()
+		util.Must(imv1.AddToScheme(runtimeScheme))
+		util.Must(appsv1.AddToScheme(runtimeScheme))
+		falcoDaemonSet := &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "falco",
+				Namespace: "falco",
+				Labels:    map[string]string{"app.kubernetes.io/name": "falco"},
+			},
+		}
+		return fake.NewClientBuilder().WithScheme(runtimeScheme).WithObjects(falcoDaemonSet).Build()
+	}
+
+	t.Run("FalcoEnabled=false: does not check SKR and keeps FalcoEnabled false", func(t *testing.T) {
+		f := newFSMWithFalco(t, false, nil)
+		shoot := &gardener.Shoot{}
+		state := &systemState{instance: *inputRuntime, shoot: shoot}
+
+		opts, err := getPatchOptions(testCtx, f, state, auditlogs.AuditLogData{})
+		require.NoError(t, err)
+		assert.False(t, opts.FalcoEnabled)
+	})
+
+	t.Run("FalcoEnabled=true, Gardener already manages Falco: skips SKR check, keeps FalcoEnabled true", func(t *testing.T) {
+		f := newFSMWithFalco(t, true, nil)
+		shoot := &gardener.Shoot{
+			Spec: gardener.ShootSpec{
+				Extensions: []gardener.Extension{
+					{Type: extensions.FalcoExtensionType},
+				},
+			},
+		}
+		state := &systemState{instance: *inputRuntime, shoot: shoot}
+
+		opts, err := getPatchOptions(testCtx, f, state, auditlogs.AuditLogData{})
+		require.NoError(t, err)
+		assert.True(t, opts.FalcoEnabled)
+	})
+
+	t.Run("FalcoEnabled=true, no Gardener extension, customer has Falco: sets FalcoEnabled=false", func(t *testing.T) {
+		f := newFSMWithFalco(t, true, newRuntimeClientWithFalcoDaemonSet())
+		shoot := &gardener.Shoot{}
+		state := &systemState{instance: *inputRuntime, shoot: shoot}
+
+		opts, err := getPatchOptions(testCtx, f, state, auditlogs.AuditLogData{})
+		require.NoError(t, err)
+		assert.False(t, opts.FalcoEnabled)
+	})
+
+	t.Run("FalcoEnabled=true, no Gardener extension, no customer Falco: keeps FalcoEnabled=true", func(t *testing.T) {
+		runtimeScheme := api.NewScheme()
+		util.Must(imv1.AddToScheme(runtimeScheme))
+		util.Must(appsv1.AddToScheme(runtimeScheme))
+		emptyRuntimeClient := fake.NewClientBuilder().WithScheme(runtimeScheme).Build()
+
+		f := newFSMWithFalco(t, true, emptyRuntimeClient)
+		shoot := &gardener.Shoot{}
+		state := &systemState{instance: *inputRuntime, shoot: shoot}
+
+		opts, err := getPatchOptions(testCtx, f, state, auditlogs.AuditLogData{})
+		require.NoError(t, err)
+		assert.True(t, opts.FalcoEnabled)
+	})
 }
