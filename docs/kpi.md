@@ -22,12 +22,13 @@ The table below gives a concise overview of all KPIs. The ID in each row links t
 |----|----------|----------|------------------|--------------------|----------------|
 | [KPI-1](#kpi-1--kim-processing-duration) | KIM Processing Duration | Performance | p50 and p95 time spent in KIM-controlled provisioning steps (Shoot submission, bootstrapper, configuration) | How long KIM itself takes to process a provisioning request, excluding Gardener reconciliation time | Identifies slowdowns in KIM's own logic — queue saturation, slow bootstrapper installation, or rate-limited API calls — independently of Gardener's speed. |
 | [KPI-2](#kpi-2--gardener-shoot-reconciliation-duration) | Gardener Shoot Reconciliation Duration | Performance | p50 and p95 time Gardener takes to reconcile a Shoot from submitted to ready | How long KIM waits for Gardener to provision the cloud infrastructure and cluster control plane | Tracks Gardener-side performance independently of KIM. A rising p95 signals Gardener seed saturation or regional capacity constraints, enabling prompt escalation with concrete data. |
-| [KPI-4](#kpi-4--kubeconfig-rotation-success-rate) | Kubeconfig Rotation Success Rate | Security | Number of kubeconfigs approaching or past expiry without successful rotation | Whether KIM is fulfilling its security obligation to rotate credentials before they expire | An expired kubeconfig means the corresponding cluster is inaccessible from the control plane. This is a direct security and availability violation with regulatory implications. |
 | [KPI-5](#kpi-5--work-queue-depth) | Work Queue Depth | Scalability | Number of items waiting in the reconciliation work queues for the `runtime` and `gardenercluster` controllers | Whether KIM's controller workers can keep up with the incoming workload | A growing queue means new provisioning requests are being delayed. This KPI drives capacity planning and informs scaling decisions before customers are impacted. |
 | [KPI-6](#kpi-6--kim-pod-availability) | KIM Pod Availability | Availability | Percentage of time during which at least one KIM Pod passes its readiness probe | Whether KIM is running and capable of processing requests | KIM is the single point of automation for all Kyma cluster provisioning. Zero pod availability means zero provisioning throughput and no kubeconfig rotations — directly halting the business. |
 | [KPI-7](#kpi-7--test-coverage) | Test Coverage | Code Quality | Percentage of KIM Go code covered by unit and integration tests (CI measurement) | The team's ability to detect regressions before they reach production | Regressions in KIM's FSM logic or error-recovery paths can silently break provisioning for customers. Coverage is a leading indicator of software quality and long-term maintainability. |
 | [KPI-8](#kpi-8--gardener-attributed-provisioning-failure-rate) | Gardener-Attributed Provisioning Failure Rate | Reliability | Share of terminal `Failed` Runtime CRs whose last condition reason is `GardenerErr` or `SeedNotFound`, as a percentage of all terminal outcomes | How often provisioning failures are caused by Gardener infrastructure issues rather than KIM | Separates Gardener-side failures from KIM-side failures in the overall provisioning picture. Without this split, the team cannot distinguish problems it owns from problems it must escalate. |
 | [KPI-9](#kpi-9--kim-attributed-provisioning-failure-rate) | KIM-Attributed Provisioning Failure Rate | Reliability | Share of terminal `Failed` Runtime CRs whose last condition reason is a KIM-owned error code (`ConversionErr`, `CreationErr`, `AuditLogErr`, `OidcConfigurationErr`, `ConfigMapErr`, `KubernetesErr`, `CustomAuditLogErr`, `CredentialsCopyErr`, bootstrapper and registry-cache errors), as a percentage of all terminal outcomes | How often provisioning failures are caused by KIM's own code, configuration, or dependencies it manages directly | Holds the KIM team directly accountable for the failures it can fix. A rising KIM-attributed rate is an unambiguous signal to look inward — at code bugs, configuration gaps, or missing test coverage. |
+| [KPI-10](#kpi-10--kim-attributed-kubeconfig-rotation-failure-rate) | KIM-Attributed Kubeconfig Rotation Failure Rate | Security | Share of kubeconfig rotation attempts that failed due to a KIM-owned error (controller logic, queue saturation, Kubernetes API errors on the KCP cluster) | Whether KIM's GardenerCluster controller is reliably rotating kubeconfigs within the rotation window | A rotation failure caused by KIM means the team can fix it. Tracking this separately from Gardener-caused failures ensures accountability is clear and remediation is fast. |
+| [KPI-11](#kpi-11--gardener-attributed-kubeconfig-rotation-failure-rate) | Gardener-Attributed Kubeconfig Rotation Failure Rate | Security | Share of kubeconfig rotation attempts that failed due to Gardener API errors when fetching or updating the kubeconfig | How often KIM's rotation requests are blocked by Gardener-side issues | Separates Gardener-caused rotation failures from KIM-caused ones. A rising rate here requires escalation to the Gardener team, not internal fixes. |
 
 ¹ `infrastructure_manager_provisioning_duration_seconds` does not yet exist. See the gap documented in §9.1 of the [Reconciliation Observability Reference](./reconciliation-observability.md). Until it is implemented, KIM Processing Duration (KPI-1) and Gardener Shoot Reconciliation Duration (KPI-2) are approximated from KIM log timestamps and Kubernetes Events.
 
@@ -110,41 +111,6 @@ Until the metric is available, approximate by measuring the time a Runtime CR sp
 **Actions — Warning:** Determine whether the slowdown is global or region-specific. Check Gardener seed status and whether a provisioning burst is involved. Open a tracking issue with the Gardener team.
 
 **Actions — Critical:** Escalate to the Gardener team with shoot names, regions, and duration data. Coordinate with KEB to stagger requests in affected regions.
-
-### KPI-4 - Kubeconfig Rotation Success Rate
-
-**Definition:** The percentage of kubeconfigs that are successfully rotated before their expiry deadline, measured as the proportion of kubeconfigs that never reach an expiration state.
-
-**Why this KPI:** Kubeconfig rotation is a core security requirement (QS-S1). An expired kubeconfig means the corresponding Kyma cluster is inaccessible from the control plane. This is a direct security and availability violation. The GardenerCluster controller must rotate kubeconfigs before expiry; failure to do so within the rotation window is a KIM defect.
-
-**How to measure:**
-
-Monitor kubeconfigs approaching expiry without having been rotated:
-```promql
-# Kubeconfigs expiring within the next 2 hours (warning)
-count(infrastructure_manager_im_kubeconfig_expiration < (time() + 7200))
-
-# Kubeconfigs already expired
-count(infrastructure_manager_im_kubeconfig_expiration < time())
-```
-
-Rotation health is also visible using `infrastructure_manager_im_gardener_clusters_state`:
-```promql
-# GardenerClusters not in a healthy state
-sum(infrastructure_manager_im_gardener_clusters_state) by (state)
-```
-
-**Thresholds:**
-
-| Level | Condition | Meaning |
-|-------|-----------|---------|
-| Target | 0 kubeconfigs expiring within rotation window | All rotations on schedule |
-| Warning | ≥ 1 kubeconfig expiring within 2 hours | Rotation delayed; investigate |
-| Critical | ≥ 1 kubeconfig expired (`expiration < time()`) | Security violation; immediate action |
-
-**Actions — Warning:** Identify affected runtimes from the expiration metric. Inspect the GardenerCluster CR and KIM logs for errors. Check controller queue depth; manually re-reconcile stuck CRs if needed.
-
-**Actions — Critical:** Force rotation immediately by adding `operator.kyma-project.io/force-kubeconfig-rotation: "true"` to the affected GardenerCluster CR. Conduct a post-incident review.
 
 ### KPI-5 - Work Queue Depth
 
@@ -342,6 +308,63 @@ Until the `reason` label is available, derive attribution from the condition `re
 
 **Actions — Critical:** Roll back immediately if the spike followed a recent deployment. Apply config fixes and restart the controller for configuration-class failures. Conduct a post-incident review and add regression tests.
 
+### KPI-10 - KIM-Attributed Kubeconfig Rotation Failure Rate
+
+**Definition:** The share of kubeconfig rotation attempts that failed due to a KIM-owned error — controller logic bugs, work queue saturation, or Kubernetes API errors on the KCP cluster — expressed as a percentage of all rotation attempts in the measurement window.
+
+**Why this KPI:** Kubeconfig rotation is a core security obligation. When a rotation fails because of KIM's own code or infrastructure, the team must fix it. Tracking this separately from Gardener-caused rotation failures ensures clear accountability.
+
+**Attribution boundary — KIM-caused rotation failures:**
+
+| Condition Reason | Meaning |
+|-----------------|---------|
+| `KubernetesErr` | KIM failed to read or update the kubeconfig Secret on the KCP cluster |
+| Controller errors | Work queue saturation or crash preventing the GardenerCluster controller from reconciling |
+
+**How to measure:**
+
+Requires a `reason` label on `infrastructure_manager_im_gardener_clusters_state`. Until available, derive from GardenerCluster CR conditions filtering for non-Gardener error reasons.
+
+**Thresholds:**
+
+| Level | Value | Meaning |
+|-------|-------|---------|
+| Target | 0% | All KIM-side rotations succeed |
+| Warning | ≥ 1 failure | KIM rotation defect; investigate |
+| Critical | Repeated or growing failures | Systemic KIM issue; incident |
+
+**Actions — Warning:** Inspect the GardenerCluster CR and KIM logs for errors. Check controller queue depth and re-reconcile stuck CRs manually if needed.
+
+**Actions — Critical:** Force rotation via the `operator.kyma-project.io/force-kubeconfig-rotation: "true"` annotation on affected CRs. Roll back KIM if a recent deployment caused the regression. Conduct a post-incident review.
+
+### KPI-11 - Gardener-Attributed Kubeconfig Rotation Failure Rate
+
+**Definition:** The share of kubeconfig rotation attempts that failed due to Gardener API errors when KIM attempted to fetch or update the kubeconfig, expressed as a percentage of all rotation attempts in the measurement window.
+
+**Why this KPI:** When Gardener rejects or fails to serve kubeconfig requests, KIM cannot complete the rotation through its own code changes. Tracking this separately makes it immediately clear that escalation to the Gardener team is the correct response.
+
+**Attribution boundary — Gardener-caused rotation failures:**
+
+| Condition Reason | Meaning |
+|-----------------|---------|
+| `GardenerErr` | Gardener API returned an error when KIM requested the kubeconfig |
+
+**How to measure:**
+
+Requires a `reason` label on `infrastructure_manager_im_gardener_clusters_state`. Until available, derive from GardenerCluster CR conditions filtering for `GardenerErr` reasons.
+
+**Thresholds:**
+
+| Level | Value | Meaning |
+|-------|-------|---------|
+| Target | 0% | Gardener kubeconfig API is stable |
+| Warning | ≥ 1 failure | Elevated Gardener errors; monitor and escalate if persisting |
+| Critical | Repeated or growing failures | Systemic Gardener issue; escalate immediately |
+
+**Actions — Warning:** Check Gardener API health and affected shoot names. Open a tracking issue with the Gardener team.
+
+**Actions — Critical:** Escalate to the Gardener team immediately. Monitor for recovery and document in a post-incident review.
+
 ## Review Process and Stakeholder Alignment
 
 ### Regular KPI Review
@@ -404,6 +427,7 @@ Several KPIs in this document reference metrics that do not yet exist. Their imp
 |----------------|-------------|----------|
 | `infrastructure_manager_provisioning_duration_seconds` with `phase` label | KPI-1, KPI-2 | High |
 | `reason` label on `infrastructure_manager_im_runtime_state` | KPI-8, KPI-9 | High |
+| `reason` label on `infrastructure_manager_im_gardener_clusters_state` | KPI-10, KPI-11 | High |
 
 Until these metrics are implemented, the affected KPIs are measured through log analysis or approximated using available signals as described in each KPI section.
 
