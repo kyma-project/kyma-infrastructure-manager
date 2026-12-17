@@ -22,7 +22,6 @@ The table below gives a concise overview of all KPIs. The ID in each row links t
 |----|----------|----------|------------------|--------------------|----------------|
 | [KPI-1](#kpi-1--kim-processing-duration) | KIM Processing Duration | Performance | p50 and p95 time spent in KIM-controlled provisioning steps (Shoot submission, bootstrapper, configuration) | How long KIM itself takes to process a provisioning request, excluding Gardener reconciliation time | Identifies slowdowns in KIM's own logic — queue saturation, slow bootstrapper installation, or rate-limited API calls — independently of Gardener's speed. |
 | [KPI-2](#kpi-2--gardener-shoot-reconciliation-duration) | Gardener Shoot Reconciliation Duration | Performance | p50 and p95 time Gardener takes to reconcile a Shoot from submitted to ready | How long KIM waits for Gardener to provision the cloud infrastructure and cluster control plane | Tracks Gardener-side performance independently of KIM. A rising p95 signals Gardener seed saturation or regional capacity constraints, enabling prompt escalation with concrete data. |
-| [KPI-3](#kpi-3--pending-runtime-duration) | Pending Runtime Duration | Performance | Number of Runtime CRs stuck in `Pending` state longer than 40 minutes | "Silent failures" — runtimes not reporting errors but also not making progress | Catches the scenario where KIM is not reporting a failure but the customer's cluster remains unavailable. Proactive detection prevents prolonged invisible outages. |
 | [KPI-4](#kpi-4--kubeconfig-rotation-success-rate) | Kubeconfig Rotation Success Rate | Security | Number of kubeconfigs approaching or past expiry without successful rotation | Whether KIM is fulfilling its security obligation to rotate credentials before they expire | An expired kubeconfig means the corresponding cluster is inaccessible from the control plane. This is a direct security and availability violation with regulatory implications. |
 | [KPI-5](#kpi-5--work-queue-depth) | Work Queue Depth | Scalability | Number of items waiting in the reconciliation work queues for the `runtime` and `gardenercluster` controllers | Whether KIM's controller workers can keep up with the incoming workload | A growing queue means new provisioning requests are being delayed. This KPI drives capacity planning and informs scaling decisions before customers are impacted. |
 | [KPI-6](#kpi-6--kim-pod-availability) | KIM Pod Availability | Availability | Percentage of time during which at least one KIM Pod passes its readiness probe | Whether KIM is running and capable of processing requests | KIM is the single point of automation for all Kyma cluster provisioning. Zero pod availability means zero provisioning throughput and no kubeconfig rotations — directly halting the business. |
@@ -111,35 +110,6 @@ Until the metric is available, approximate by measuring the time a Runtime CR sp
 **Actions — Warning:** Determine whether the slowdown is global or region-specific. Check Gardener seed status and whether a provisioning burst is involved. Open a tracking issue with the Gardener team.
 
 **Actions — Critical:** Escalate to the Gardener team with shoot names, regions, and duration data. Coordinate with KEB to stagger requests in affected regions.
-
-### KPI-3 - Pending Runtime Duration
-
-**Definition:** The number of Runtime CRs that have been in `status.state = Pending` for longer than the expected provisioning window (> 40 minutes).
-
-**Why this KPI:** A Runtime stuck in `Pending` for an abnormally long time is either waiting on a slow Gardener operation or has encountered a state from which it cannot progress but has not yet entered `Failed`. This is the "silent failure" scenario - KIM is not reporting an error, but the customer's cluster is not ready. This KPI catches these cases proactively.
-
-**How to measure:**
-
-Currently approximated by correlating log timestamps (when `state=Pending` was first set) against the current time. Once the end-to-end duration metric (KPI-1) is available, use the following query:
-
-```promql
-# Runtimes stuck in Pending > 40 minutes (derived once duration metric exists)
-infrastructure_manager_runtime_pending_duration_seconds > 2400
-```
-
-Until then: alert on Runtimes in `Pending` state combined with absence of recent log activity for that runtimeID over a 40-minute window.
-
-**Thresholds:**
-
-| Level | Stuck Runtimes | Meaning |
-|-------|----------------|---------|
-| Target | 0 | All provisioning within expected duration |
-| Warning | ≥ 1 Runtime Pending > 40 min | Potentially stuck; investigate |
-| Critical | ≥ 1 Runtime Pending > 90 min | Definitely stuck; incident |
-
-**Actions — Warning:** Identify the stuck Runtime via the Plutono dashboard. Inspect the Runtime CR and corresponding Gardener Shoot for last condition and state. Check for the suspension annotation. Escalate to Gardener or check bootstrapper logs as appropriate.
-
-**Actions — Critical:** Follow Warning steps. If the Shoot is in `Error` state or Gardener has no record of it, consider deleting and re-provisioning the Runtime CR (coordinate with KEB).
 
 ### KPI-4 - Kubeconfig Rotation Success Rate
 
@@ -434,7 +404,6 @@ Several KPIs in this document reference metrics that do not yet exist. Their imp
 |----------------|-------------|----------|
 | `infrastructure_manager_provisioning_duration_seconds` with `phase` label | KPI-1, KPI-2 | High |
 | `reason` label on `infrastructure_manager_im_runtime_state` | KPI-8, KPI-9 | High |
-| `infrastructure_manager_runtime_pending_duration_seconds` | KPI-3 | Medium |
 
 Until these metrics are implemented, the affected KPIs are measured through log analysis or approximated using available signals as described in each KPI section.
 
