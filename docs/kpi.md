@@ -71,16 +71,9 @@ Until the metric is available, approximate by measuring time between FSM state t
 | Warning | 8–15 min | 15–25 min |
 | Critical | > 15 min | > 25 min |
 
-**Actions when Warning threshold is breached:**
-1. Check `workqueue_depth{name="runtime"}` — sustained high depth means KIM workers are saturated; consider increasing `--runtime-ctrl-workers-cnt`.
-2. Check whether the bootstrapper is slow: look for runtimes with `RuntimeBootstrapperInstallationInProgress` state lasting > 10 minutes.
-3. Check `rate(rest_client_requests_total{code=~"4.."}[5m])` for rate-limiting from the KCP Kubernetes API.
-4. Identify if the slowdown is concentrated on a specific provider or region using the Runtime CR states table in the Plutono dashboard.
+**Actions — Warning:** Check work queue depth, bootstrapper duration, and KCP API rate-limiting. Use the Plutono dashboard to narrow the issue to a provider or region.
 
-**Actions when Critical threshold is breached:**
-1. If work queue saturation is the cause, increase `--runtime-ctrl-workers-cnt` and restart KIM Pods as a temporary mitigation.
-2. If the bootstrapper is stalling consistently, check bootstrapper component logs on the affected runtimes and open a tracking issue.
-3. If configuration steps (OIDC, audit-log) are slow, check KIM's converter config for missing mappings causing retries.
+**Actions — Critical:** Scale up workers (`--runtime-ctrl-workers-cnt`) if the queue is saturated. If the bootstrapper or configuration steps are stalling, investigate logs and open a tracking issue.
 
 ### KPI-2 - Gardener Shoot Reconciliation Duration
 
@@ -115,16 +108,9 @@ Until the metric is available, approximate by measuring the time a Runtime CR sp
 | Warning | 20–30 min | 35–50 min |
 | Critical | > 30 min | > 50 min |
 
-**Actions when Warning threshold is breached:**
-1. Check whether the slowdown is global (all providers/regions) or isolated (single seed or region).
-2. Check Gardener seed status for the affected regions using the Gardener dashboard or SRE contacts.
-3. Identify if a burst of provisioning requests arrived simultaneously — Gardener queues can back up under load.
-4. Open a tracking issue against the Gardener team with affected shoot names, regions, and observed durations.
+**Actions — Warning:** Determine whether the slowdown is global or region-specific. Check Gardener seed status and whether a provisioning burst is involved. Open a tracking issue with the Gardener team.
 
-**Actions when Critical threshold is breached:**
-1. Contact the Gardener team with the evidence (shoot names, regions, duration data).
-2. Coordinate with KEB to stagger new provisioning requests in the affected regions to reduce Gardener queue pressure.
-3. Track whether the issue resolves after Gardener team intervention and document in the post-incident review.
+**Actions — Critical:** Escalate to the Gardener team with shoot names, regions, and duration data. Coordinate with KEB to stagger requests in affected regions.
 
 ### KPI-3 - Pending Runtime Duration
 
@@ -151,17 +137,9 @@ Until then: alert on Runtimes in `Pending` state combined with absence of recent
 | Warning | ≥ 1 Runtime Pending > 40 min | Potentially stuck; investigate |
 | Critical | ≥ 1 Runtime Pending > 90 min | Definitely stuck; incident |
 
-**Actions when Warning threshold is breached:**
-1. Identify the stuck Runtime from the Plutono dashboard "Runtime CR states" table.
-2. Run `kubectl describe runtime <name> -n kcp-system` and check the last condition transition time and reason.
-3. Check the corresponding Gardener Shoot: `kubectl get shoot <shoot-name> -n <project-namespace> -o jsonpath='{.status.lastOperation}'`.
-4. Check whether the reconciliation suspension annotation is present: `operator.kyma-project.io/suspend-patch-reconciliation`.
-5. If the Shoot is stuck in Gardener, escalate to the Gardener team.
-6. If the bootstrapper is stuck (`RuntimeBootstrapperInstallationInProgress` > 30 min), check bootstrapper logs on the Kyma runtime.
+**Actions — Warning:** Identify the stuck Runtime via the Plutono dashboard. Inspect the Runtime CR and corresponding Gardener Shoot for last condition and state. Check for the suspension annotation. Escalate to Gardener or check bootstrapper logs as appropriate.
 
-**Actions when Critical threshold is breached:**
-1. Follow the investigation steps listed for the Warning threshold.
-2. If Gardener has no information about the Shoot or the Shoot is in `Error` state, consider deleting the Runtime CR and re-provisioning (coordinate with KEB team).
+**Actions — Critical:** Follow Warning steps. If the Shoot is in `Error` state or Gardener has no record of it, consider deleting and re-provisioning the Runtime CR (coordinate with KEB).
 
 ### KPI-4 - Kubeconfig Rotation Success Rate
 
@@ -194,16 +172,9 @@ sum(infrastructure_manager_im_gardener_clusters_state) by (state)
 | Warning | ≥ 1 kubeconfig expiring within 2 hours | Rotation delayed; investigate |
 | Critical | ≥ 1 kubeconfig expired (`expiration < time()`) | Security violation; immediate action |
 
-**Actions when Warning threshold is breached:**
-1. Identify the affected runtimes: `infrastructure_manager_im_kubeconfig_expiration < (time() + 7200)` - note the `runtimeId` and `shoot` labels.
-2. Check the GardenerCluster CR for the affected runtime: `kubectl describe gardenercluster <name> -n kcp-system`.
-3. Check KIM logs for GardenerCluster controller errors: filter by shoot name.
-4. Check whether the GardenerCluster controller workers are saturated: `workqueue_depth{name="gardenercluster"}`.
-5. If a specific GardenerCluster CR is stuck, trigger manual re-reconciliation by patching an annotation.
+**Actions — Warning:** Identify affected runtimes from the expiration metric. Inspect the GardenerCluster CR and KIM logs for errors. Check controller queue depth; manually re-reconcile stuck CRs if needed.
 
-**Actions when Critical threshold is breached:**
-1. Manually trigger kubeconfig rotation by adding the `operator.kyma-project.io/force-kubeconfig-rotation: "true"` annotation to the affected GardenerCluster CR. This uses the controller's normal reconciliation path to fetch and publish the replacement, avoiding credential gaps that could occur from deleting the Secret directly.
-2. Conduct a post-incident review to understand why the rotation window was missed.
+**Actions — Critical:** Force rotation immediately by adding `operator.kyma-project.io/force-kubeconfig-rotation: "true"` to the affected GardenerCluster CR. Conduct a post-incident review.
 
 ### KPI-5 - Work Queue Depth
 
@@ -231,15 +202,9 @@ rate(workqueue_queue_duration_seconds_sum{name="runtime"}[5m])
 | Warning | 6–25 | Growing backlog; monitor closely |
 | Critical | > 25 | Workers saturated; provisioning is delayed |
 
-**Actions when Warning threshold is breached:**
-1. Monitor whether the queue is draining (transient burst) or growing (sustained saturation).
-2. Check `controller_runtime_max_concurrent_reconciles` - verify worker count matches expectations.
-3. Check CPU and memory usage of KIM Pods. If resource-constrained, adjust Pod resource limits.
-4. Check whether a specific provider or region is contributing a disproportionate number of items (burst provisioning event).
+**Actions — Warning:** Determine whether the queue is draining or growing. Check worker count and Pod resource usage. Identify if a provisioning burst is driving the depth.
 
-**Actions when Critical threshold is breached:**
-1. If the queue does not drain within 30 minutes of mitigation, increase `--runtime-ctrl-workers-cnt` and restart KIM Pods.
-2. If a batch provisioning event is the cause, coordinate with KEB to stagger requests.
+**Actions — Critical:** Increase `--runtime-ctrl-workers-cnt` and restart KIM Pods if the queue doesn't drain. Coordinate with KEB to stagger requests if a batch event is the cause.
 
 ### KPI-6 - KIM Pod Availability
 
@@ -271,17 +236,9 @@ The recording rule `kim_any_pod_ready` should evaluate `max(kube_pod_status_read
 | Warning | Brief gap < 5 min (for example, rolling update) | Expected; monitor |
 | Critical | No ready Pod for > 5 min | Full outage; immediate action |
 
-**Actions when Warning threshold is breached:**
-1. Check Pod status: `kubectl get pods -n kcp-system -l control-plane=infrastructure-manager`.
-2. Check Pod logs for crash reasons: `kubectl logs -n kcp-system <pod-name> --previous`.
-3. Check whether a rolling update is in progress - expected disruption is acceptable.
-4. Verify liveness probe endpoint `:8081/healthz` responds.
+**Actions — Warning:** Check Pod status and logs. Confirm whether a rolling update is in progress (expected disruption). Verify the healthz endpoint responds.
 
-**Actions when Critical threshold is breached:**
-1. Check node health for the nodes hosting KIM Pods.
-2. Check for OOMKill events: `kubectl describe pod -n kcp-system <pod-name>`.
-3. If the Pod cannot start, roll back to the last known-good image.
-4. Notify all dependent teams (KEB, SRE) that provisioning is suspended until recovery.
+**Actions — Critical:** Check node health and OOMKill events. Roll back to the last known-good image if the Pod cannot start. Notify KEB and SRE that provisioning is suspended.
 
 ### KPI-7 - Test Coverage
 
@@ -307,15 +264,9 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 | Warning | 70% – 79% | Coverage slipping; add tests before next feature |
 | Critical | < 70% | Coverage too low; freeze new features until restored |
 
-**Actions when Warning threshold is breached:**
-1. Review recent PRs that reduced coverage - identify which paths are untested.
-2. Prioritize covering error paths: FSM permanent failure transitions, deletion/finalizer cleanup, Gardener API error handling.
-3. Add missing tests before merging the next feature PR.
+**Actions — Warning:** Review recent PRs that dropped coverage. Focus new tests on error paths, FSM failure transitions, and deletion/finalizer cleanup.
 
-**Actions when Critical threshold is breached:**
-1. Freeze new feature work until coverage is restored above 70%.
-2. Identify and resolve the largest uncovered blocks as explicit sprint tasks.
-3. Treat as a quality incident - assign an owner and due date.
+**Actions — Critical:** Freeze new features until coverage exceeds 70%. Assign uncovered blocks as sprint tasks and treat as a quality incident.
 
 ### KPI-8 - Gardener-Attributed Provisioning Failure Rate
 
@@ -364,17 +315,9 @@ kubectl get runtimes -n kcp-system -o json \
 | Warning | 1–5% | Elevated Gardener failures; monitor and escalate if persisting |
 | Critical | > 5% | Systemic Gardener issue; escalate immediately |
 
-**Actions when Warning threshold is breached:**
-1. Identify the specific reason distribution: how many are `GardenerErr` vs `SeedNotFound`?
-2. For `SeedNotFound`: check Gardener seed availability for the affected regions. Coordinate with the Gardener team.
-3. For `GardenerErr`: check the Gardener API server health and review KIM logs for the specific API error responses.
-4. Open a tracking issue against the Gardener team with the affected shoot names, regions, and error details.
-5. Monitor whether the rate is rising or stable — a stable rate may reflect a known Gardener capacity constraint; a rising rate indicates an ongoing incident.
+**Actions — Warning:** Break down failures by reason (`GardenerErr` vs `SeedNotFound`). Check Gardener seed availability and API health. Open a tracking issue with the Gardener team including affected shoots and regions.
 
-**Actions when Critical threshold is breached:**
-1. Contact the Gardener team immediately with a list of affected shoots, regions, and the specific error messages from KIM logs.
-2. Coordinate with KEB to suspend new provisioning requests in the affected regions until Gardener confirms recovery.
-3. Track the duration and resolution in the post-incident review.
+**Actions — Critical:** Escalate immediately to the Gardener team. Coordinate with KEB to suspend new provisioning in affected regions until recovery is confirmed.
 
 ### KPI-9 - KIM-Attributed Provisioning Failure Rate
 
@@ -425,17 +368,9 @@ Until the `reason` label is available, derive attribution from the condition `re
 | Warning | 0.5–2% | Elevated KIM-caused failures; investigate root cause |
 | Critical | > 2% | Systemic KIM defect or misconfiguration; incident |
 
-**Actions when Warning threshold is breached:**
-1. Identify which reason codes are driving the failures using the attribution table above.
-2. For configuration errors (`AuditLogErr`, `OidcConfigurationErr`, `ConfigMapErr`): check KIM's converter config and tenant mappings; apply the missing configuration and re-trigger the affected Runtime CRs.
-3. For code errors (`ConversionErr`, `CreationErr`, `KubernetesErr`): review KIM logs and recent deployments; if a new release introduced the regression, evaluate rollback.
-4. For bootstrapper or registry-cache errors: check the respective component logs on the affected runtime; determine whether the issue is in KIM's installation logic or in the component itself.
-5. Assign an owner and open a tracking issue within 4 hours.
+**Actions — Warning:** Identify the failing reason codes. For configuration errors, fix KIM's config and re-trigger affected CRs. For code errors, review recent deployments and evaluate rollback. For bootstrapper/registry-cache errors, inspect component logs. Assign an owner within 4 hours.
 
-**Actions when Critical threshold is breached:**
-1. If the rate spiked after a recent KIM deployment, roll back immediately.
-2. For configuration-class failures affecting many runtimes (for example, a missing audit-log mapping), apply the fix to KIM's config and restart the controller to re-trigger all affected CRs.
-3. Prepare a post-incident review and add regression test coverage for the failure path.
+**Actions — Critical:** Roll back immediately if the spike followed a recent deployment. Apply config fixes and restart the controller for configuration-class failures. Conduct a post-incident review and add regression tests.
 
 ## Review Process and Stakeholder Alignment
 
