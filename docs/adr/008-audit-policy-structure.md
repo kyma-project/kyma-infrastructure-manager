@@ -53,6 +53,8 @@ The new policy structure must satisfy the following requirements:
 
 **R7 — Noise reduction process**: The policy must be periodically reviewed against real event volumes retrieved via the ALS Retrieval API. High-volume, low-value rules must be suppressed in the policy itself, not just filtered at query time.
 
+**R8 — PCI DSS compliance**: The audit policy must satisfy PCI DSS v4.0 Requirement 10.2, which mandates logging of: all individual user access to system components, all authentication events (successes and failures), all privilege escalation and use of privileged accounts, all changes to audit log configuration, and all creation/modification/deletion of system-critical resources. Within Kubernetes, this maps primarily to: authentication events at the API server (`RequestReceived` stage), RBAC mutations (R2), system-critical resource mutations (R1), and any direct manipulation of audit configuration itself. See Section 8 for the specific policy rules required by PCI.
+
 ### Terminology
 
 | Term | Definition |
@@ -192,6 +194,7 @@ The concrete threshold value must be derived from the ALS contract (requests per
 
 ### 7. Noise Reduction Review Process (R7)
 
+
 Audit policy quality degrades over time as new controllers are deployed, new resources are added, and behaviour patterns change. A quarterly review process is defined:
 
 **Step 1 — Retrieve top event producers**
@@ -230,6 +233,108 @@ After each noise-reduction cycle, re-evaluate the alert threshold defined in Sec
 
 The review is owned by the Kyma Security SIG and must be completed before the end of each calendar quarter.
 
+### 8. Attacker Reconnaissance Signals: Permission-Checking APIs (Layer 2)
+
+> **Source**: Kubernetes authorization API documentation ([kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access](https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access)); MITRE ATT&CK for Containers — Discovery tactic ([microsoft.github.io/Threat-Matrix-for-Kubernetes](https://microsoft.github.io/Threat-Matrix-for-Kubernetes/))
+
+Kubernetes exposes three authorization self-inspection APIs:
+
+| Resource | Group | What it does |
+|---|---|---|
+| `SelfSubjectAccessReview` | `authorization.k8s.io` | "Can **I** perform verb X on resource Y?" — the `kubectl auth can-i` backend |
+| `SubjectAccessReview` | `authorization.k8s.io` | "Can **user/SA Z** perform verb X on resource Y?" — used by admission controllers and operators |
+| `SelfSubjectRulesReview` | `authorization.k8s.io` | "List **all** verbs/resources I am allowed to use in namespace N" |
+
+**Why these are pathognomonic for attackers**
+
+Legitimate automation never needs to ask "what am I allowed to do?" at runtime — service accounts are granted explicit permissions upfront and simply attempt the operations they need. Querying permissions before acting is a human or attacker behaviour: an attacker who has compromised a pod token uses `kubectl auth can-i --list` (backed by `SelfSubjectRulesReview`) to map their blast radius before escalating.
+
+A burst of `SelfSubjectAccessReview` or `SelfSubjectRulesReview` calls from a service account that has no prior history of making such calls is a high-confidence indicator of post-compromise reconnaissance. This maps to the MITRE ATT&CK Discovery tactic in the Kubernetes Threat Matrix.
+
+**Current ADR gap**: These resources are not explicitly covered by Layer 2. They fall through to the Layer 3 catch-all at `Metadata` level, losing the full request body that would show which resources and verbs the attacker is probing.
+
+**Required addition to Layer 2**:
+
+```yaml
+# Privilege discovery queries — pathognomonic for post-compromise reconnaissance.
+# Legitimate operators declare permissions upfront; they do not query them at runtime.
+# Source: kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access
+- level: RequestResponse
+  verbs: ["create"]
+  resources:
+  - group: "authorization.k8s.io"
+    resources:
+    - "selfsubjectaccessreviews"
+    - "subjectaccessreviews"
+    - "selfsubjectrulesreviews"
+  omitStages: ["RequestReceived"]
+```
+
+This must be placed in Layer 2, **before** any Layer 3 catch-all, and must **not** be exempted for infrastructure accounts in Layer 1. Even a legitimate Gardener component querying `SelfSubjectAccessReview` unexpectedly is worth recording at full body level.
+
+**RBAC enumeration reads**
+
+For the same reason, `list` and `get` on RBAC resources by service accounts should be captured at `RequestResponse` for all accounts (not only infrastructure accounts), because RBAC enumeration is the discovery step that immediately precedes privilege escalation:
+
+```yaml
+# RBAC enumeration — reconnaissance step before privilege escalation.
+# Covers discovery of escalation paths via ClusterRoleBinding → cluster-admin.
+- level: RequestResponse
+  verbs: ["list", "get"]
+  resources:
+  - group: "rbac.authorization.k8s.io"
+    resources:
+    - "clusterroles"
+    - "clusterrolebindings"
+    - "roles"
+    - "rolebindings"
+  omitStages: ["RequestReceived"]
+```
+
+### 9. Audit Log Boundary and Falco Responsibilities
+
+The Kubernetes API server audit log is structurally unable to cover several attack-relevant signal categories. These gaps are **not deficiencies of this policy** — they are inherent architectural limitations. Falco must own detection for all signals in this section.
+
+> **Source**: Kubernetes audit policy documentation — [kubernetes.io/docs/tasks/debug/debug-cluster/audit/](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/); Falco k8s_audit plugin — [github.com/falcosecurity/plugins/blob/main/plugins/k8saudit/README.md](https://github.com/falcosecurity/plugins/blob/main/plugins/k8saudit/README.md)
+
+#### 9.1 Events the Kubernetes Audit Policy Cannot Capture
+
+| Gap | Reason | Falco Coverage |
+|-----|--------|----------------|
+| **401 Unauthorized responses** | The audit policy filters by resource, verb, user, and namespace — not by HTTP response code. A request that fails authentication (401) has no authenticated user identity and no matching resource, so it cannot be targeted by any policy rule. The event is generated at `ResponseComplete` but is structurally invisible to policy-layer filtering. | Falco k8s_audit plugin: `ka.response.code = 401` on `ka.auth.decision = "deny"` |
+| **403 Forbidden responses** (from non-infrastructure accounts) | Same limitation: policy rules cannot match on response codes. A 403 from an attacker probing a resource they lack permissions for is indistinguishable at the policy layer from an authorized `Metadata`-level event. | Falco k8s_audit plugin: `ka.response.code = 403` |
+| **In-pod filesystem and process activity** | The API server has no visibility into what happens inside a running container: file reads (`/etc/shadow`, `/var/run/secrets/kubernetes.io/serviceaccount/token`), new process spawns, outbound network connections. These are syscall-level events invisible to the API server. | Falco syscall source: rules `Read sensitive file untrusted`, `Terminal shell in container`, `Outbound connection to C2` |
+| **Direct kubelet API access** (port 10250) | Requests that bypass the API server and hit the kubelet directly (e.g., `GET /exec` on port 10250) are not routed through the API audit handler. | Falco network rules or kubelet-level audit (if enabled) |
+| **Service account token theft from disk** | Reading `/var/run/secrets/kubernetes.io/serviceaccount/token` from within a pod via a compromised process does not generate any Kubernetes API event — it is a filesystem read. The token can then be used externally, and only the subsequent API calls with that token appear in the audit log. | Falco syscall rule: `Read K8s service account token file` |
+| **Container escape attempts** | Exploits against the container runtime (runc, containerd) or kernel privilege escalation from within a pod are purely syscall-level events. | Falco syscall rules: `Container escape via runc`, `Privileged container spawned` |
+| **Lateral movement via stolen tokens from external IPs** | An attacker who exfiltrates a token and uses it from outside the cluster generates normal API audit events attributed to the legitimate service account. The audit log cannot detect that the source IP is anomalous. | Falco or SIEM correlation: match service account name against known source IP baselines |
+
+#### 9.2 Falco Mandatory Rules
+
+The following Falco rules **must** be maintained as a complement to this audit policy. The audit log cannot substitute for them:
+
+| Falco Rule | Trigger | Attack Signal |
+|---|---|---|
+| `K8s API Server 401/403 spike` | `ka.response.code in (401, 403)` rate above threshold per source IP | Brute-force credential probing or attacker exploring accessible endpoints |
+| `K8s ServiceAccount token file read` | `evt.type=open` on `/var/run/secrets/kubernetes.io/serviceaccount/token` | In-pod token theft preceding API-level attack |
+| `Terminal shell in container` | `proc.name in (bash, sh, zsh)` and `container.id != ""` | Interactive shell inside a production container |
+| `Read sensitive file in container` | `open` on `/etc/shadow`, `/etc/passwd`, `/root/.ssh/*` | Credential harvesting inside a compromised container |
+| `Outbound network from unexpected container` | `evt.type=connect` to non-cluster-internal IPs from containers that should not make external calls | C2 callback or data exfiltration |
+| `Privileged container` | `container.privileged=true` creation | Privilege escalation setup (not all privileged containers are malicious, but all must be recorded) |
+
+#### 9.3 PCI DSS Coverage Split Between Audit Log and Falco
+
+PCI DSS v4.0 Requirement 10.2 mandates logging of **all authentication events** including failures. Because 401 Unauthorized responses cannot be captured at the Kubernetes audit policy layer (Section 9.1), **Falco must own the PCI coverage for failed authentication events**. This split must be explicitly documented in the compliance mapping maintained by the Kyma Security SIG:
+
+| PCI DSS 10.2 Event Type | Covered by | Mechanism |
+|---|---|---|
+| Successful authentication (valid token / cert presented) | Kubernetes Audit Log | Layer 3 catch-all — every authenticated request generates a `Metadata` event |
+| Failed authentication (401 — invalid/expired token or cert) | **Falco** | `ka.response.code = 401` rule |
+| Access denied (403 — authenticated but not authorised) | **Falco** | `ka.response.code = 403` rule |
+| Privilege/role changes | Kubernetes Audit Log | Layer 2 — RBAC mutations at `RequestResponse` |
+| System-critical resource mutations | Kubernetes Audit Log | Layer 2 — Section 2 resource list |
+| Audit log configuration changes | Kubernetes Audit Log | Changes to `audit-policy.yaml` are tracked via GitOps; direct API mutations of audit-related ConfigMaps/Secrets are captured at Layer 2 |
+
 ---
 
 ## Consequences
@@ -238,7 +343,7 @@ The review is owned by the Kyma Security SIG and must be completed before the en
 
 - **Auditability of the policy itself**: The three-layer model with inline comments makes it straightforward for a new team member or auditor to understand why any given rule exists and what security property it protects.
 - **Compliance coverage**: Explicitly listing system-critical resources (Section 2) means compliance auditors have a clear mapping from "what must be logged" to "which rule logs it", removing ambiguity during audits.
-- **Incident investigation**: Attack-pattern rules (exec/attach/proxy/portforward) are always on and not suppressible by Layer 1 exclusions, guaranteeing that the signal is present regardless of which account triggers the event.
+- **Incident investigation**: Attack-pattern rules (exec/attach/proxy/portforward) and permission-discovery queries (Section 8) are always on and not suppressible by Layer 1 exclusions, guaranteeing that the signal is present regardless of which account triggers the event.
 - **Capacity predictability**: The alert (Section 6) provides early warning before ALS rate limits are breached, allowing the team to react to policy misconfigurations or anomalous traffic before it causes data loss or service disruption.
 - **Policy maintenance**: The quarterly review process (Section 7) with ALS Retrieval API tooling makes noise reduction systematic rather than reactive, reducing the risk of policy drift.
 
@@ -250,11 +355,17 @@ The review is owned by the Kyma Security SIG and must be completed before the en
 - **Alert threshold calibration**: The ALS rate-limit threshold (Section 6) requires an initial calibration period to establish a production baseline before it can be set meaningfully. During initial rollout, the alert may fire for benign traffic spikes and will need to be tuned.
 - **Quarterly review overhead**: The noise reduction process (Section 7) requires recurring engineering effort. If the process is skipped, the policy will accumulate noise over time, negating the benefit of the structured approach. The review must be tracked as a recurring SIG task to avoid being dropped.
 - **Attack pattern rules cannot be excluded for infrastructure accounts**: Section 3 intentionally does not exempt Gardener or Kyma accounts from exec/attach/proxy/portforward recording. This means these events from legitimate automation (e.g., a Kyma operator that uses exec for health checks) will appear in ALS and may generate noise. The recommended mitigation is to refactor automation to avoid exec-based health checks rather than adding exclusions for attack patterns.
+- **Falco rule set must be kept in sync**: The boundary defined in Section 9 creates a hard dependency on Falco covering specific gaps (401/403, in-pod events). If the Falco rule set drifts or Falco is unavailable, PCI coverage for failed authentication events (Section 9.3) is broken. The Falco rules listed in Section 9.2 must be treated as security controls co-owned with this ADR.
+- **PCI compliance requires both systems**: PCI DSS Requirement 10.2 cannot be satisfied by the Kubernetes audit log alone (Section 9.3). Any compliance review must reference both the audit log policy and the Falco rule set as a combined control.
 
 ## References
 
 - [Kubernetes Audit Policy documentation](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)
+- [Kubernetes Authorization API — checking access](https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access)
 - [Gardener Audit Log documentation](https://gardener.cloud/docs/gardener/audit-logging/)
 - [ALS Retrieval API CLI — `kyma-runtime-samples/retrieve-auditlog-data`](https://github.com/SAP-samples/kyma-runtime-samples/tree/main/retrieve-auditlog-data)
+- [Falco k8saudit plugin](https://github.com/falcosecurity/plugins/blob/main/plugins/k8saudit/README.md)
+- [MITRE ATT&CK Threat Matrix for Kubernetes](https://microsoft.github.io/Threat-Matrix-for-Kubernetes/)
+- [PCI DSS v4.0 — Requirement 10: Log and Monitor All Access to System Components](https://www.pcisecuritystandards.org/)
 - [Dedicated BTP Audit Logging Integration ADR](./004-dedicated-audit-logging.md)
 - [Existing audit policy (internal)](https://github.tools.sap/kyma/management-plane-config/blob/main/resources/gardener/prod/audit-policy.yaml)
