@@ -22,11 +22,10 @@ The table below gives a concise overview of all KPIs. The ID in each row links t
 |----|----------|----------|------------------|--------------------|----------------|
 | [KPI-1](#kpi-1--kim-processing-duration) | KIM Processing Duration | Performance | p50 and p95 time spent in KIM-controlled provisioning steps (Shoot submission, bootstrapper, configuration) | How long KIM itself takes to process a provisioning request, excluding Gardener reconciliation time | Identifies slowdowns in KIM's own logic — queue saturation, slow bootstrapper installation, or rate-limited API calls — independently of Gardener's speed. |
 | [KPI-2](#kpi-2--gardener-shoot-reconciliation-duration) | Gardener Shoot Reconciliation Duration | Performance | p50 and p95 time Gardener takes to reconcile a Shoot from submitted to ready | How long KIM waits for Gardener to provision the cloud infrastructure and cluster control plane | Tracks Gardener-side performance independently of KIM. A rising p95 signals Gardener seed saturation or regional capacity constraints, enabling prompt escalation with concrete data. |
-| [KPI-5](#kpi-5--work-queue-depth) | Work Queue Depth | Scalability | Number of items waiting in the reconciliation work queue for the `runtime` controller | Whether KIM's controller workers can keep up with the incoming workload | A growing queue means new provisioning requests are being delayed. This KPI drives capacity planning and informs scaling decisions before customers are impacted. |
-| [KPI-6](#kpi-6--kim-pod-availability) | KIM Pod Availability | Availability | Percentage of time during which at least one KIM Pod passes its readiness probe | Whether KIM is running and capable of processing requests | KIM is the single point of automation for all Kyma cluster provisioning. Zero pod availability means zero provisioning throughput — directly halting the business. |
-| [KPI-7](#kpi-7--test-coverage) | Test Coverage | Code Quality | Percentage of KIM Go code covered by unit and integration tests (CI measurement) | The team's ability to detect regressions before they reach production | Regressions in KIM's FSM logic or error-recovery paths can silently break provisioning for customers. Coverage is a leading indicator of software quality and long-term maintainability. |
-| [KPI-8](#kpi-8--gardener-attributed-provisioning-failure-rate) | Gardener-Attributed Provisioning Failure Rate | Reliability | Share of terminal `Failed` Runtime CRs whose last condition reason is `GardenerErr` or `SeedNotFound`, as a percentage of all terminal outcomes | How often provisioning failures are caused by Gardener infrastructure issues rather than KIM | Separates Gardener-side failures from KIM-side failures in the overall provisioning picture. Without this split, the team cannot distinguish problems it owns from problems it must escalate. |
-| [KPI-9](#kpi-9--kim-attributed-provisioning-failure-rate) | KIM-Attributed Provisioning Failure Rate | Reliability | Share of terminal `Failed` Runtime CRs whose last condition reason is a KIM-owned error code (`ConversionErr`, `CreationErr`, `AuditLogErr`, `OidcConfigurationErr`, `ConfigMapErr`, `KubernetesErr`, `CustomAuditLogErr`, `CredentialsCopyErr`, bootstrapper and registry-cache errors), as a percentage of all terminal outcomes | How often provisioning failures are caused by KIM's own code, configuration, or dependencies it manages directly | Holds the KIM team directly accountable for the failures it can fix. A rising KIM-attributed rate is an unambiguous signal to look inward — at code bugs, configuration gaps, or missing test coverage. |
+| [KPI-3](#kpi-3--work-queue-depth) | Work Queue Depth | Scalability | Number of items waiting in the reconciliation work queue for the `runtime` controller | Whether KIM's controller workers can keep up with the incoming workload | A growing queue means new provisioning requests are being delayed. This KPI drives capacity planning and informs scaling decisions before customers are impacted. |
+| [KPI-4](#kpi-4--kim-pod-availability) | KIM Pod Availability | Availability | Percentage of time during which at least one KIM Pod passes its readiness probe | Whether KIM is running and capable of processing requests | KIM is the single point of automation for all Kyma cluster provisioning. Zero pod availability means zero provisioning throughput — directly halting the business. |
+| [KPI-5](#kpi-5--gardener-attributed-provisioning-failure-rate) | Gardener-Attributed Provisioning Failure Rate | Reliability | Share of terminal `Failed` Runtime CRs whose last condition reason is `GardenerErr` or `SeedNotFound`, as a percentage of all terminal outcomes | How often provisioning failures are caused by Gardener infrastructure issues rather than KIM | Separates Gardener-side failures from KIM-side failures in the overall provisioning picture. Without this split, the team cannot distinguish problems it owns from problems it must escalate. |
+| [KPI-6](#kpi-6--kim-attributed-provisioning-failure-rate) | KIM-Attributed Provisioning Failure Rate | Reliability | Share of terminal `Failed` Runtime CRs whose last condition reason is a KIM-owned error code (`ConversionErr`, `CreationErr`, `AuditLogErr`, `OidcConfigurationErr`, `ConfigMapErr`, `KubernetesErr`, `CustomAuditLogErr`, `CredentialsCopyErr`, bootstrapper and registry-cache errors), as a percentage of all terminal outcomes | How often provisioning failures are caused by KIM's own code, configuration, or dependencies it manages directly | Holds the KIM team directly accountable for the failures it can fix. A rising KIM-attributed rate is an unambiguous signal to look inward — at code bugs, configuration gaps, or missing test coverage. |
 
 ¹ `infrastructure_manager_provisioning_duration_seconds` does not yet exist. See the gap documented in §9.1 of the [Reconciliation Observability Reference](./reconciliation-observability.md). Until it is implemented, KIM Processing Duration (KPI-1) and Gardener Shoot Reconciliation Duration (KPI-2) are approximated from KIM log timestamps and Kubernetes Events.
 
@@ -110,7 +109,7 @@ Until the metric is available, approximate by measuring the time a Runtime CR sp
 
 **Actions — Critical:** Escalate to the Gardener team with shoot names, regions, and duration data. Coordinate with KEB to stagger requests in affected regions.
 
-### KPI-5 - Work Queue Depth
+### KPI-3 - Work Queue Depth
 
 **Definition:** The number of items waiting in the reconciliation work queue for the `runtime` controller at any given moment.
 
@@ -139,7 +138,7 @@ rate(workqueue_queue_duration_seconds_sum{name="runtime"}[5m])
 
 **Actions — Critical:** Increase `--runtime-ctrl-workers-cnt` and restart KIM Pods if the queue doesn't drain. Coordinate with KEB to stagger requests if a batch event is the cause.
 
-### KPI-6 - KIM Pod Availability
+### KPI-4 - KIM Pod Availability
 
 **Definition:** The percentage of the rolling 24-hour window during which at least one KIM Pod passes its readiness probe.
 
@@ -171,35 +170,9 @@ The recording rule `kim_any_pod_ready` should evaluate `max(kube_pod_status_read
 
 **Actions — Warning:** Check Pod status and logs. Confirm whether a rolling update is in progress (expected disruption). Verify the healthz endpoint responds.
 
-**Actions — Critical:** Check node health and OOMKill events. Roll back to the last known-good image if the Pod cannot start. Notify KEB and SRE that provisioning is suspended.### KPI-7 - Test Coverage
+**Actions — Critical:** Check node health and OOMKill events. Roll back to the last known-good image if the Pod cannot start. Notify KEB and SRE that provisioning is suspended.
 
-**Definition:** Percentage of KIM Go code (excluding generated files and test files themselves) covered by unit and integration tests.
-
-**Why this KPI:** KIM's FSM-based reconciler has complex branching across provisioning, patching, deletion, and error-recovery paths. Low coverage in these areas means regressions ship silently. This KPI tracks progress in closing test gaps - particularly in error recovery, deletion paths, and FSM state transitions - and maintains the discipline needed to keep the codebase maintainable long-term.
-
-**How to measure:**
-
-Run in CI on every pull request:
-```bash
-go test ./... -coverprofile cover.out
-go tool cover -func cover.out
-```
-
-Coverage is reported per package and as an aggregate. Tracked as a trend over releases.
-
-**Thresholds:**
-
-| Level | Value | Meaning |
-|-------|-------|---------|
-| Target | ≥ 80% | Healthy coverage |
-| Warning | 70% – 79% | Coverage slipping; add tests before next feature |
-| Critical | < 70% | Coverage too low; freeze new features until restored |
-
-**Actions — Warning:** Review recent PRs that dropped coverage. Focus new tests on error paths, FSM failure transitions, and deletion/finalizer cleanup.
-
-**Actions — Critical:** Freeze new features until coverage exceeds 70%. Assign uncovered blocks as sprint tasks and treat as a quality incident.
-
-### KPI-8 - Gardener-Attributed Provisioning Failure Rate
+### KPI-5 - Gardener-Attributed Provisioning Failure Rate
 
 **Definition:** The share of terminal `Failed` Runtime CRs whose last condition reason is `GardenerErr` or `SeedNotFound`, expressed as a percentage of all provisioning attempts that reached a terminal state (`Ready` or `Failed`) in the measurement window.
 
@@ -212,7 +185,7 @@ Coverage is reported per package and as an aggregate. Tracked as a trend over re
 | `GardenerErr` | Gardener API returned an error when KIM submitted or updated a Shoot resource |
 | `SeedNotFound` | Gardener has no suitable seed available for the requested region or provider |
 
-All other `Failed` condition reasons are attributed to KIM (see KPI-9).
+All other `Failed` condition reasons are attributed to KIM (see KPI-6).
 
 **How to measure:**
 
@@ -250,11 +223,11 @@ kubectl get runtimes -n kcp-system -o json \
 
 **Actions — Critical:** Escalate immediately to the Gardener team. Coordinate with KEB to suspend new provisioning in affected regions until recovery is confirmed.
 
-### KPI-9 - KIM-Attributed Provisioning Failure Rate
+### KPI-6 - KIM-Attributed Provisioning Failure Rate
 
 **Definition:** The share of terminal `Failed` Runtime CRs whose last condition reason is a KIM-owned error code, expressed as a percentage of all provisioning attempts that reached a terminal state (`Ready` or `Failed`) in the measurement window.
 
-**Why this KPI:** This is the counterpart to KPI-8. Where KPI-8 measures failures the team must escalate, this KPI measures failures the team must fix. A rising KIM-attributed rate is an unambiguous signal to look inward — at code defects, configuration gaps, or missing audit-log/OIDC mappings. Because this rate is entirely within the team's accountability, it has no external excuse: every percentage point here is a problem the team owns and must resolve.
+**Why this KPI:** This is the counterpart to KPI-5. Where KPI-5 measures failures the team must escalate, this KPI measures failures the team must fix. A rising KIM-attributed rate is an unambiguous signal to look inward — at code defects, configuration gaps, or missing audit-log/OIDC mappings. Because this rate is entirely within the team's accountability, it has no external excuse: every percentage point here is a problem the team owns and must resolve.
 
 **Attribution boundary — KIM-caused reasons:**
 
@@ -289,7 +262,7 @@ sum(infrastructure_manager_im_runtime_state{state="Failed", reason!~"GardenerErr
 * 100
 ```
 
-Until the `reason` label is available, derive attribution from the condition `reason` field on the Runtime CR (same approach as KPI-8, selecting for non-Gardener reasons).
+Until the `reason` label is available, derive attribution from the condition `reason` field on the Runtime CR (same approach as KPI-5, selecting for non-Gardener reasons).
 
 **Thresholds:**
 
@@ -352,7 +325,7 @@ The KPIs defined here support continuous improvement in the following ways:
 
 - **Proactive issue identification:** Real-time alerting on warning thresholds catches degradation before it becomes customer-visible.
 - **Transparency across teams:** The shared dashboard and quarterly review ensure reliability and quality are visible to all stakeholders, not just engineers.
-- **Learning from incidents:** KIM Pod availability tracking (KPI-6) and post-mortems feed directly into improvements to runbooks, alerting, and architecture.
+- **Learning from incidents:** KIM Pod availability tracking (KPI-4) and post-mortems feed directly into improvements to runbooks, alerting, and architecture.
 - **Shared understanding:** KPI definitions, measurement methods, and action plans are documented here so any team member can interpret a metric consistently and act without ambiguity.
 
 KPI thresholds marked as "Target" represent the agreed operating standard. Breaching a "Warning" threshold does not require escalation to management unless the condition persists beyond the stated action window. Breaching a "Critical" threshold triggers the standard incident process; stakeholder communication is handled by the on-call engineer on a case-by-case basis.
@@ -364,7 +337,7 @@ Several KPIs in this document reference metrics that do not yet exist. Their imp
 | Missing Metric | Affects KPIs | Priority |
 |----------------|-------------|----------|
 | `infrastructure_manager_provisioning_duration_seconds` with `phase` label | KPI-1, KPI-2 | High |
-| `reason` label on `infrastructure_manager_im_runtime_state` | KPI-8, KPI-9 | High |
+| `reason` label on `infrastructure_manager_im_runtime_state` | KPI-5, KPI-6 | High |
 
 Until these metrics are implemented, the affected KPIs are measured through log analysis or approximated using available signals as described in each KPI section.
 
