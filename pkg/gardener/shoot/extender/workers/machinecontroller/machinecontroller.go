@@ -12,7 +12,8 @@ import (
 
 const (
 	defaultDrainTimeout = "15m"
-	defaultEvictRetries = "2"
+	// 45 = defaultDrainTimeout (15m) / MCM eviction retry interval (20s): PDBs are honored for the whole drain timeout.
+	defaultEvictRetries = "45"
 )
 
 func ApplyMachineControllerManagerConfig(workers []gardener.Worker, drainTimeout, evictRetries string) error {
