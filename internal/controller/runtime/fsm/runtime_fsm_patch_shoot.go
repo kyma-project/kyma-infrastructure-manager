@@ -291,6 +291,7 @@ func getPatchOptions(ctx context.Context, m *fsm, s *systemState, auditLogConfig
 		ApiServerAclEnabled:             m.ApiServerAclEnabled,
 		ExistingDNS:                     s.shoot.Spec.DNS,
 		NetworkRestrictionGlobalEnabled: m.NetworkRestrictionGlobalEnabled,
+		FalcoEnabled:                    m.FalcoEnabled,
 	}
 
 	if m.RegistryCacheConfigControllerEnabled {
