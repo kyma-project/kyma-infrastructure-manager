@@ -7,7 +7,7 @@ This document describes how the Kyma Infrastructure Manager (KIM) reconciliation
 
 KIM manages the full lifecycle of Kyma cluster infrastructure (provisioning, updates, deletion) through a **Finite State Machine (FSM)**. Every change to a Runtime custom resource (CR) triggers a reconciliation run that steps through states sequentially until the cluster reaches a stable condition or a terminal error occurs.
 
-### 1.1 FSM State Sequence
+### FSM State Sequence
 
 #### Provisioning (New Cluster)
 
@@ -49,7 +49,7 @@ sFnTakeSnapshot → sFnInitialize (detects deletionTimestamp)
               └─► sFnUpdateStatus → sFnEmitEvent
 ```
 
-### 1.2 Requeue Delays
+### Requeue Delays
 
 | Situation | Delay |
 |-----------|-------|
@@ -63,7 +63,7 @@ sFnTakeSnapshot → sFnInitialize (detects deletionTimestamp)
 
 ## Exception Reporting - What Is Already in Place
 
-### 2.1 Runtime CR Status (`status.state`)
+### Runtime CR Status (`status.state`)
 
 The following table lists the coarse-grained lifecycle states, visible using `kubectl get runtime`.
 
@@ -74,7 +74,7 @@ The following table lists the coarse-grained lifecycle states, visible using `ku
 | `Terminating` | Deletion in progress |
 | `Failed` | Non-recoverable error; no automatic retry |
 
-### 2.2 Runtime CR Status Conditions (`status.conditions`)
+### Runtime CR Status Conditions (`status.conditions`)
 
 The following table lists the fine-grained, per-step results. Each condition has `Type`, `Status` (`True`/`False`/`Unknown`), `Reason`, and `Message`.
 
@@ -139,7 +139,7 @@ All condition reason strings, grouped by outcome. The `Category` column indicate
 | `CredentialsCopied` | `AuditLogCredentialsCopied` | Success |
 | `CredentialsCopyErr` | `AuditLogCredentialsCopied` | Error - Transient |
 
-### 2.3 Kubernetes Events
+### Kubernetes Events
 
 KIM emits a Kubernetes `Event` on the `Runtime` CR whenever any condition changes. Events distinguish between the following types:
 
@@ -157,7 +157,7 @@ Warning  AuditLogErr               Failed to configure audit log: kcp-system/my-
 Normal   ConfigurationCompleted    Runtime processing completed successfully: kcp-system/my-runtime
 ```
 
-### 2.4 Prometheus Metrics
+### Prometheus Metrics
 
 KIM exposes metrics at `:8080/metrics`. Three of the four metrics use the subsystem prefix `infrastructure_manager_`; `unexpected_stops_total` is registered without a subsystem prefix and is queried by its bare name.
 
@@ -214,7 +214,7 @@ Counts FSM runs that ended with a permanent (non-retriable) error. Incremented w
 
 KIM uses `logr` with a `zap` backend. Log format is JSON in production mode (default) and console in development mode (`-zap-devel`).
 
-### 3.1 Log Levels
+### Log Levels
 
 | Level | Value | Content |
 |-------|-------|---------|
@@ -225,7 +225,7 @@ KIM uses `logr` with a `zap` backend. Log format is JSON in production mode (def
 
 Configure using `-zap-log-level`. For production, `Info` is the default. Set to `Debug` during incident investigation.
 
-### 3.2 Common Structured Fields
+### Common Structured Fields
 
 The reconciler-scoped logger adds the following fields to every log entry for a given Runtime reconcile cycle:
 
@@ -245,7 +245,7 @@ Selected FSM state functions add further per-message contextual fields, includin
 | `result` | Requeue result |
 | `err` | Error value |
 
-### 3.3 Key Log Messages for Operators
+### Key Log Messages for Operators
 
 | Message | Level | Meaning |
 |---------|-------|---------|
@@ -376,7 +376,7 @@ While this annotation is present, KIM skips the Shoot patching step (the `should
 
 KIM has a production dashboard at **Infrastructure Manager** (UID `R0wzpHTSk`) hosted on the internal Plutono instance at `plutono.cp.kyma.cloud.sap`. The dashboard is organized into five rows.
 
-### 8.1 Row: Runtime CRs
+### Row: Runtime CRs
 
 | Panel | Type | Query | Purpose |
 |-------|------|-------|---------|
@@ -388,7 +388,7 @@ KIM has a production dashboard at **Infrastructure Manager** (UID `R0wzpHTSk`) h
 | **Runtime CR states** (table) | Table | `avg by(provider, runtimeId, runtimeName, shootName, state, message)(infrastructure_manager_im_runtime_state)` | Flat list of every Runtime with provider, Shoot name, current state, and last condition message. Sorted by `Message`. Allows L3 to scan all instances and identify which ones are stuck or failed without `kubectl`. |
 | **Unexpected Runtime processing stops** | Time-series (graph) | `rate(unexpected_stops_total{job="infrastructure-manager-metrics"}[$__rate_interval])` | Rate of permanent FSM failures per pod. Annotated "should be always 0". Any non-zero value is an incident trigger. |
 
-### 8.2 Row: GardenerCluster CRs
+### Row: GardenerCluster CRs
 
 Covers the kubeconfig-rotation controller (`GardenerCluster` CRs).
 
@@ -399,7 +399,7 @@ Covers the kubeconfig-rotation controller (`GardenerCluster` CRs).
 | **GardenerCluster CRs States** | Time-series | `sum by (state)(infrastructure_manager_im_gardener_clusters_state{})` | Trend of GardenerCluster states. |
 | **GardenerCluster CRs States (current/instant)** | Table | `infrastructure_manager_im_gardener_clusters_state{}` | Per-cluster instant snapshot of state and reason, sorted by state. Columns: `state`, `reason`, `runtimeId`. |
 
-### 8.3 Row: Pod Metrics
+### Row: Pod Metrics
 
 Infrastructure health of the KIM process itself.
 
@@ -410,7 +410,7 @@ Infrastructure health of the KIM process itself.
 | **External HTTP traffic by endpoint** | Graph | `sum(rate(rest_client_requests_total{...,code=~"2.."}[$__rate_interval])) by (host)` | Successful outbound request rate broken down by target host (Gardener, KCP API server, etc.). |
 | **External HTTP traffic by code** | Graph | Four series: `2xx`, `3xx`, `4xx`, `5xx` using `rest_client_requests_total` | HTTP error-rate overview. Spikes in `4xx`/`5xx` indicate API connectivity or permission problems. |
 
-### 8.4 Row: Kubebuilder Metrics
+### Row: Kubebuilder Metrics
 
 Metrics from `controller-runtime`, covering both the `runtime` and `gardenercluster` controllers.
 
@@ -424,16 +424,16 @@ Metrics from `controller-runtime`, covering both the `runtime` and `gardenerclus
 | **Work Queue Processing Latency** | Graph | `rate(workqueue_queue_duration_seconds_sum) / rate(workqueue_queue_duration_seconds_count)` | Average time an item spends waiting in the queue before being picked up (seconds). |
 | **Work Queue Processing Duration** | Graph | `rate(workqueue_work_duration_seconds_sum) / rate(workqueue_work_duration_seconds_count)` | Average time spent actively processing an item once dequeued (seconds). |
 
-### 8.5 Row: Kubeconfig Expirations
+### Row: Kubeconfig Expirations
 
 | Panel | Type | Query | Purpose |
 |-------|------|-------|---------|
 | **Kubeconfig expirations** (table) | Table | `avg by(expires, expirationDuration, rotationDuration, runtimeId, shoot)(infrastructure_manager_im_kubeconfig_expiration)` | Lists every Shoot with its expiration timestamp, rotation period, and effective expiration window. Columns renamed to `expires (timestamp)`, `expires (seconds)`, `rotate after (seconds)`. Note: the dashboard JSON uses `shootName` as the column alias; the underlying metric label is `shoot`. |
 | **Kubeconfig expirations** (time-series) | Time-series | `max by (shoot)(infrastructure_manager_im_kubeconfig_expiration - time())` | Time until expiry per Shoot (seconds remaining). Lets operators see which kubeconfigs are closest to expiry at a glance. Note: the dashboard JSON groups by `shootName` which does not match the metric label `shoot`; queries must use `shoot`. |
 
-### 8.6 Dashboard Limitations and Gaps
+### Dashboard Limitations and Gaps
 
-The dashboard covers the most important signals but has the following gaps relevant to operators and L3 support (see §9 for full recommendations):
+The dashboard covers the most important signals but has the following gaps relevant to operators and L3 support (see [Gaps and Recommended Improvements](#gaps-and-recommended-improvements) for full recommendations):
 
 - **No per-step or per-reason failure breakdown.** The `unexpected_stops_total` panel shows an aggregate rate with no breakdown by condition reason or FSM step. It is not possible to distinguish `SeedNotFound` from `AuditLogErr` in the dashboard without querying logs.
 - **"Cumulative Failed Runtimes" is misleading.** The panel title says "Cumulative" but queries the gauge `infrastructure_manager_im_runtime_state{state="Failed"}`, which is not cumulative - it shows how many Runtime CRs are *currently* in `Failed` state. Clusters that were fixed and moved to `Ready` are no longer counted. The panel must be renamed to "Currently Failed Runtimes" or supplemented with a true cumulative count from `unexpected_stops_total`.
