@@ -561,7 +561,6 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 ## References
 
-- [Plutono Dashboard: Infrastructure Manager](https://plutono.cp.kyma.cloud.sap/d/R0wzpHTSk/infrastructure-manager?orgId=1) (internal, requires SAP access)
 - [KIM Configuration Parameters](./kim-configuration.md)
 - [Cross-Cutting Concepts (Architecture)](../contributor/architecture/01-80-crosscutting-concepts.md)
 - [Runtime View - State Sequences](../contributor/architecture/01-60-runtime-view.md)
