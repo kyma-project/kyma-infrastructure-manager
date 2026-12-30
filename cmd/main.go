@@ -148,7 +148,7 @@ func main() {
 	// Kubeconfig Controller specific parameters:
 	flag.Float64Var(&minimalRotationTimeRatio, "minimal-rotation-time", defaultMinimalRotationTimeRatio, "The ratio determines what is the minimal time that needs to pass to rotate the kubeconfig of Shoot clusters. "+
 		"The ratio determines what is the minimal time that needs to pass to rotate the kubeconfig of Shoot clusters. "+
-		"For example if `kubeconfig-expiration-time` is set to `24hs` and `minimal-rotation-time` is set to `0.5`, then the next reconciliation after 12 hours will trigger the rotation")
+		"For example if `kubeconfig-expiration-time` is set to `24h` and `minimal-rotation-time` is set to `0.5`, then the next reconciliation after 12 hours will trigger the rotation")
 	flag.DurationVar(&expirationTime, "kubeconfig-expiration-time", defaultExpirationTime, "Expiration time is the maximum age of a Shoot kubeconfig until it is considered as invalid")
 	flag.DurationVar(&gardenerCtrlReconciliationTimeout, "gardener-ctrl-reconcilation-timeout", defaultGardenerReconciliationTimeout, "Timeout duration for reconiling a kubeconfig for Gardener Cluster Controller. The reconciliation of a kubeconfig is cancelled when this timeout is reached")
 	flag.IntVar(&gardenerClusterCtrlWorkersCnt, "gardener-cluster-ctrl-workers-cnt", defaultGardenerClusterCtrlWorkersCnt, "Number of workers running in parallel for Gardener Cluster Controller. The number of parallel workers has an impact on the amount of requests send to the Gardener cluster")
