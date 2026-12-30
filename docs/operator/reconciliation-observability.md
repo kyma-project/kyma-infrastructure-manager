@@ -419,7 +419,7 @@ Metrics from `controller-runtime`, covering both the `runtime` and `gardenerclus
 | **Max Workers** | Gauge | `controller_runtime_max_concurrent_reconciles` per controller | Configured worker-pool size for each controller (default 25). |
 | **Controller Reconcile Success** | Time-series | `rate(controller_runtime_reconcile_total{...,result=~"success|..."}[$__rate_interval])` | Throughput of successful reconciliations. Legend shows `controller - result`. |
 | **Controller Reconcile Errors** | Time-series | `rate(controller_runtime_reconcile_errors_total{...}[$__rate_interval])` | Rate of reconciliation loops that returned an error (triggers a requeue). Sustained non-zero values are a sign of a retrying-but-not-resolving problem. |
-| **Reconcile Duration** | Time-series | `rate(controller_runtime_reconcile_time_seconds_sum) / rate(controller_runtime_reconcile_time_seconds_count)` | Average time spent processing one item from the work queue (seconds). Covers both `runtime` and `gardenercluster` controllers. This is the closest existing approximation to end-to-end reconciliation latency per queue item (see gap §9.1). |
+| **Reconcile Duration** | Time-series | `rate(controller_runtime_reconcile_time_seconds_sum) / rate(controller_runtime_reconcile_time_seconds_count)` | Average time spent processing one item from the work queue (seconds). Covers both `runtime` and `gardenercluster` controllers. This is the closest existing approximation to end-to-end reconciliation latency per queue item. |
 | **Work Queue Depth** | Time-series | `workqueue_depth{name="runtime"/"gardenercluster"}` | Number of items waiting to be processed. Sustained high depth indicates the controller cannot keep up. |
 | **Work Queue Processing Latency** | Graph | `rate(workqueue_queue_duration_seconds_sum) / rate(workqueue_queue_duration_seconds_count)` | Average time an item spends waiting in the queue before being picked up (seconds). |
 | **Work Queue Processing Duration** | Graph | `rate(workqueue_work_duration_seconds_sum) / rate(workqueue_work_duration_seconds_count)` | Average time spent actively processing an item once dequeued (seconds). |
@@ -446,7 +446,7 @@ The dashboard covers the most important signals but has the following gaps relev
 
 The following gaps exist against the requirements for full operator and L3 support observability.
 
-### 9.1 Missing: End-to-End Provisioning Duration Metric
+### Missing: End-to-End Provisioning Duration Metric
 
 **Current state:** No metric tracks end-to-end provisioning duration (time from initial `Pending` to terminal `Ready` or `Failed`), which spans many requeue cycles and separate FSM invocations.
 
@@ -458,7 +458,7 @@ infrastructure_manager_provisioning_duration_seconds{runtimeId, provider, result
 ```
 where `result` is `success` or `failure`. Because each reconcile cycle is a separate FSM invocation, a simple timer in `sFnUpdateStatus` would only measure one cycle. The correct approach is to persist a provisioning start timestamp on the Runtime CR (for example, as an annotation set when `status.state` first becomes `Pending`) and record the histogram only on the terminal `Ready` or `Failed` transition.
 
-### 9.2 Missing: Per-Step Error Counters
+### Missing: Per-Step Error Counters
 
 **Current state:** `unexpected_stops_total` is a single global counter with no labels. It is impossible to know which FSM step or error reason caused it without checking logs.
 
@@ -469,7 +469,7 @@ where `result` is `success` or `failure`. Because each reconcile cycle is a sepa
 infrastructure_manager_reconciliation_errors_total{step, reason, provider}
 ```
 
-### 9.3 Missing: Provisioning State Duration Metric
+### Missing: Provisioning State Duration Metric
 
 **Current state:** There is no gauge or histogram tracking how long a Runtime stays in `Pending` state.
 
@@ -481,7 +481,7 @@ infrastructure_manager_runtime_pending_duration_seconds{runtimeId, provider}
 ```
 Set on each requeue in `sFnWaitForShootCreation` / `sFnWaitForShootReconcile`, clear on `Ready` or `Failed`.
 
-### 9.4 Limited: `message` Label on `im_runtime_state`
+### Limited: `message` Label on `im_runtime_state`
 
 **Current state:** The `message` label on `infrastructure_manager_im_runtime_state` contains the last condition message. Prometheus labels with high cardinality and long free-text strings cause metric bloat and are difficult to query.
 
@@ -493,7 +493,7 @@ infrastructure_manager_im_runtime_state{..., reason="SeedNotFound"}
 ```
 This allows `count by (reason)` queries.
 
-### 9.5 Missing: Structured Log Field for Error Category
+### Missing: Structured Log Field for Error Category
 
 **Current state:** Error log messages are human-readable strings. There is no machine-readable `errorReason` field in structured logs.
 
@@ -504,7 +504,7 @@ This allows `count by (reason)` queries.
 m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorReason", string(imv1.ConditionReasonCreationError))
 ```
 
-### 9.6 Missing: Runbook per Condition Reason
+### Missing: Runbook per Condition Reason
 
 **Current state:** The dashboard and this document describe *what* the signals mean but there is no per-reason remediation guide.
 
@@ -512,7 +512,7 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 **Recommendation:** Add a `docs/operator/runbooks/` directory with one file per error reason (`seed-not-found.md`, `audit-log-err.md`, and similar), each containing: symptoms, probable causes, investigation steps, and fix actions.
 
-### 9.7 Dashboard Fix: Rename "Cumulative Failed Runtimes"
+### Dashboard Fix: Rename "Cumulative Failed Runtimes"
 
 **Current state:** The panel "Cumulative Failed Runtimes" queries the gauge `infrastructure_manager_im_runtime_state{state="Failed"}`, which reflects the *current* count, not a cumulative total. Runtimes that recovered are no longer counted.
 
@@ -520,7 +520,7 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 **Recommendation:** Rename to "Currently Failed Runtimes". Add a separate stat panel using `unexpected_stops_total` for a true cumulative failure count.
 
-### 9.8 Dashboard Fix: Add `reason` Column to Runtime CR States Table
+### Dashboard Fix: Add `reason` Column to Runtime CR States Table
 
 **Current state:** The "Runtime CR states" table shows the free-text `message` field. This is hard to filter or aggregate in the dashboard.
 
@@ -528,7 +528,7 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 **Recommendation:** Extend the `infrastructure_manager_im_runtime_state` metric with a `reason` label (bounded enum, matches `ConditionReason` constants) and add a `Reason` column to the table. This enables `count by (reason)` aggregations.
 
-### 9.9 Improvement: Gardener Last Errors in Conditions
+### Improvement: Gardener Last Errors in Conditions
 
 **Current state:** Gardener `status.lastErrors` are logged as an Info message in `sFnSelectShootProcessing` but are not propagated into the Runtime CR's `status.conditions` message field.
 
@@ -536,7 +536,7 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 **Recommendation:** Propagate the Gardener `lastErrors` description into the `Provisioned` condition message when the Shoot is in a `Failed` or `Error` state. This is already partially done in `exposeShootStatusInfo` — verify it is consistently applied before all `updateStateFailed` calls. This also improves the `message` column in the dashboard table.
 
-### 9.10 Improvement: Transition History
+### Improvement: Transition History
 
 **Current state:** Kubernetes conditions only store the latest transition per type (`LastTransitionTime`). The full history of transitions is not retained.
 
@@ -549,14 +549,14 @@ m.log.Error(err, "Shoot creation failed", "runtimeID", s.instance.Name, "errorRe
 
 | Requirement | Coverage | Gap |
 |-------------|----------|-----|
-| Reconciliation process documented | Partial — architecture docs exist; no step-by-step operator runbook | §9.6: Add runbook per condition reason |
-| Exceptions accessible to operators | Partial - `status.conditions` and Kubernetes Events exist; Gardener errors not in conditions | §9.9: Propagate Gardener `lastErrors` to conditions |
-| Structured logs | Partial — JSON structured with key fields; no per-step `errorReason` field | §9.5: Add `errorReason` label to error logs |
-| Metrics for statistics extraction | Partial - state gauge and stop counter exist; no duration, no per-step counters | §9.1-9.4: Add duration histogram and labeled error counters |
-| Dashboard exists | Yes - Plutono dashboard `R0wzpHTSk` covers Runtime states, GardenerCluster states, kubeconfig expiry, controller-runtime internals, and pod health | §9.7-9.8: Fix misleading panel title; add `reason` label |
-| Dashboard: end-to-end provisioning duration | Partial — per-cycle `Reconcile Duration` panel exists; no full time-to-Ready metric | §9.1: Add end-to-end duration metric |
-| Dashboard: failure breakdown by reason | Missing — `unexpected_stops_total` has no labels | §9.2: Add labeled error counter |
-| Operator runbook | Missing | §9.6: Create runbook directory |
+| Reconciliation process documented | Partial — architecture docs exist; no step-by-step operator runbook | Add runbook per condition reason |
+| Exceptions accessible to operators | Partial - `status.conditions` and Kubernetes Events exist; Gardener errors not in conditions | Propagate Gardener `lastErrors` to conditions |
+| Structured logs | Partial — JSON structured with key fields; no per-step `errorReason` field | Add `errorReason` label to error logs |
+| Metrics for statistics extraction | Partial - state gauge and stop counter exist; no duration, no per-step counters | Add duration histogram and labeled error counters |
+| Dashboard exists | Yes - Plutono dashboard `R0wzpHTSk` covers Runtime states, GardenerCluster states, kubeconfig expiry, controller-runtime internals, and pod health | Fix misleading panel title; add `reason` label |
+| Dashboard: end-to-end provisioning duration | Partial — per-cycle `Reconcile Duration` panel exists; no full time-to-Ready metric | Add end-to-end duration metric |
+| Dashboard: failure breakdown by reason | Missing — `unexpected_stops_total` has no labels | Add labeled error counter |
+| Operator runbook | Missing | Create runbook directory |
 
 
 ## References
